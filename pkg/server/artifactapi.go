@@ -138,6 +138,7 @@ type manifestPatch struct {
 	Tags         *[]string                 `json:"tags"`
 	OriginalDate *string                   `json:"original_date"`
 	Links        *[]artifacts.ArtifactLink `json:"links"`
+	Imports      *map[string]string        `json:"imports"`
 }
 
 // handleManifestPatch merges the present fields of the request into the artifact's
@@ -175,6 +176,9 @@ func (s *Server) handleManifestPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.Links != nil {
 		m.Links = *patch.Links
+	}
+	if patch.Imports != nil {
+		m.Imports = *patch.Imports
 	}
 	s.writeManifestAndRespond(w, r, name, &m)
 }

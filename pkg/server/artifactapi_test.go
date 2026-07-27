@@ -209,8 +209,9 @@ func TestPushInvalidManifestDoesNotLeaveSource(t *testing.T) {
 // artifactView decodes the single-artifact detail body enough for assertions.
 type artifactView struct {
 	Artifact struct {
-		Title string   `json:"title"`
-		Tags  []string `json:"tags"`
+		Title   string            `json:"title"`
+		Tags    []string          `json:"tags"`
+		Imports map[string]string `json:"imports"`
 	} `json:"artifact"`
 }
 
@@ -411,4 +412,40 @@ export default function PushedTSX(): JSX.Element {
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+func TestManifestPatchSetsAndClearsImports(t *testing.T) {
+	_, ts := newTestServer(t)
+
+	// Seed a manifest with imports via PATCH.
+	resp, b := doReq(t, "PATCH", ts.URL+"/api/manifest/hello", "application/json",
+		strings.NewReader(`{"imports":{"@duckdb/duckdb-wasm":"https://esm.sh/@duckdb/duckdb-wasm@1.29.0"}}`))
+	if resp.StatusCode != 200 {
+		t.Fatalf("patch imports status = %d %s", resp.StatusCode, b)
+	}
+	v := getView(t, ts, "hello")
+	if len(v.Artifact.Imports) != 1 || v.Artifact.Imports["@duckdb/duckdb-wasm"] == "" {
+		t.Fatalf("patch did not set imports: %+v", v.Artifact)
+	}
+
+	// Clear imports by replacing with an empty map.
+	resp, b = doReq(t, "PATCH", ts.URL+"/api/manifest/hello", "application/json",
+		strings.NewReader(`{"imports":{}}`))
+	if resp.StatusCode != 200 {
+		t.Fatalf("patch clear imports status = %d %s", resp.StatusCode, b)
+	}
+	v = getView(t, ts, "hello")
+	if len(v.Artifact.Imports) != 0 {
+		t.Fatalf("patch did not clear imports: %+v", v.Artifact)
+	}
+}
+
+func TestManifestPatchRejectsBadImports(t *testing.T) {
+	_, ts := newTestServer(t)
+	// A non-http scheme value must be rejected by validation.
+	resp, _ := doReq(t, "PATCH", ts.URL+"/api/manifest/hello", "application/json",
+		strings.NewReader(`{"imports":{"my-lib":"file:///etc/passwd"}}`))
+	if resp.StatusCode != 400 {
+		t.Fatalf("bad imports status = %d, want 400", resp.StatusCode)
+	}
 }

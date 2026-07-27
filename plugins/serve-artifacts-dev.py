@@ -20,9 +20,11 @@ Design notes:
 """
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -67,16 +69,23 @@ def run_streaming(argv, cwd, dry_run, timeout_s):
     except FileNotFoundError as e:
         log(f"command not found: {e}")
         return 127
+    # Enforce the timeout across the output-reading phase, not just wait().
+    # A process that hangs without closing stdout would otherwise block the
+    # for-loop indefinitely and proc.wait(timeout=...) would never be reached.
+    # A timer kills the process group; the read loop then ends on EOF/closed pipe.
+    timed_out = {"hit": False}
+    timer = threading.Timer(timeout_s, lambda: (setattr(timed_out, "hit", True), proc.kill()))
+    timer.start()
     try:
         for line in proc.stdout:
             sys.stderr.write(line)
             sys.stderr.flush()
-        return proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        log(f"timed out after {timeout_s}s: {pretty}")
-        return 124
+        return proc.wait()
+    finally:
+        timer.cancel()
+        if timed_out["hit"]:
+            log(f"timed out after {timeout_s}s: {pretty}")
+            return 124
 
 
 def env_bool(name, default):
@@ -221,12 +230,14 @@ for line in sys.stdin:
         # Build the serve command. Use a shell wrapper so a missing binary
         # produces a clear error instead of a silent supervisor failure; also
         # lets the user's env (SERVE_ARTIFACTS_WRITE_TOKEN) flow through.
-        serve_args = [f"./serve-artifacts", "serve",
+        serve_args = ["./serve-artifacts", "serve",
                       "--dir", art_dir, "--port", str(port)]
         if watch:
             serve_args.append("--watch")
+        # Shell-quote every element so a SERVE_ARTIFACTS_DIR containing spaces
+        # or shell metacharacters survives the bash -lc string intact.
         cmd = ["bash", "--noprofile", "--norc", "-lc",
-               " ".join(serve_args)]
+               " ".join(shlex.quote(a) for a in serve_args)]
         emit({
             "type": "response", "request_id": rid, "ok": True,
             "output": {"services": [{
