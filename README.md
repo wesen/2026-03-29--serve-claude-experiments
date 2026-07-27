@@ -19,6 +19,13 @@ go build ./cmd/serve-artifacts/
 # With auto-reload on file changes
 ./serve-artifacts serve --dir ./imports --watch
 
+# Or let devctl build + serve + health-check in one command (see .devctl.yaml)
+devctl up            # builds the binary, starts the server with --watch, waits for health
+devctl status        # show service health/uptime
+devctl logs serve-artifacts --follow
+devctl regen-bundle  # regenerate the embedded JSX/TSX precompiled bundle
+devctl down          # stop the server
+
 # List artifacts as a table
 ./serve-artifacts list --dir ./imports
 
