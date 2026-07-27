@@ -380,3 +380,35 @@ func TestAPINotFoundResponsesAreJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestPushAcceptsTSX(t *testing.T) {
+	s, ts := newTestServer(t)
+
+	src := `import { useState } from "react";
+export default function PushedTSX(): JSX.Element {
+  const [n, setN] = useState<number>(0);
+  return <button onClick={() => setN((c: number) => c + 1)}>{n}</button>;
+}`
+	body := `{"name":"demos/pushed","type":"tsx","source":` + jsonString(src) + `}`
+	resp, b := doReq(t, "POST", ts.URL+"/api/artifacts", "application/json", strings.NewReader(body))
+	if resp.StatusCode != 201 {
+		t.Fatalf("push tsx status = %d body=%s", resp.StatusCode, b)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "demos/pushed.tsx")); err != nil {
+		t.Fatalf("tsx source not written at .tsx: %v", err)
+	}
+	// Visible via list with type tsx.
+	resp, b = doReq(t, "GET", ts.URL+"/api/artifacts?q=pushed&type=tsx", "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("list status = %d", resp.StatusCode)
+	}
+	if !strings.Contains(string(b), "demos/pushed") {
+		t.Fatalf("pushed tsx not in list: %s", b)
+	}
+}
+
+// jsonString returns a JSON-quoted string for source embedding.
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
