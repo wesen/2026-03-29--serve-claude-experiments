@@ -48,6 +48,33 @@
   {{if .Watch}}<script>
 (function(){var es=new EventSource("/events");es.onmessage=function(e){if(e.data==="reload")location.reload()};es.onerror=function(){setTimeout(function(){location.reload()},2000)};})();
   </script>{{end}}
-  <script type="{{.ScriptType}}" {{if .LoadBabel}}data-type="module"{{end}} {{if .Presets}}data-presets="{{.Presets}}"{{end}} src="{{.ScriptSrc}}"></script>
+  {{if .LoadBabel}}
+  <!-- Babel fallback path. We do NOT rely on Babel's automatic script-tag handler
+       for the external src= script, because data-presets is not reliably applied
+       to external scripts across Babel standalone versions (the typescript
+       preset is silently dropped, leaving TSX syntax untransformed). Instead we
+       fetch the source, transform it explicitly with Babel.transform and the
+       declared presets, and execute the result as a module via a blob URL. -->
+  <script type="module">
+  (async function () {
+    const resp = await fetch("{{.ScriptSrc}}");
+    const src = await resp.text();
+    const presets = "{{.Presets}}".split(",").map(s => s.trim()).filter(Boolean);
+    const transformed = Babel.transform(src, {
+      presets: presets.length ? presets : undefined,
+      filename: "{{.Name}}.{{if eq .ScriptType "text/babel"}}tsx{{else}}jsx{{end}}"
+    });
+    const blob = new Blob([transformed.code], { type: "text/javascript" });
+    const url = URL.createObjectURL(blob);
+    try {
+      await import(url);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  })().catch(e => { console.error("artifact transform/exec failed:", e); });
+  </script>
+  {{else}}
+  <script type="{{.ScriptType}}" src="{{.ScriptSrc}}"></script>
+  {{end}}
 </body>
 </html>

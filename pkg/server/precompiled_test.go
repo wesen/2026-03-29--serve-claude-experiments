@@ -122,8 +122,14 @@ func TestHandleViewSwitchesBetweenPrecompiledAndFallback(t *testing.T) {
 
 		newServer("stale-hash").handleView(rec, req)
 		body := rec.Body.String()
-		if !strings.Contains(body, `src="/jsx/demo"`) {
-			t.Fatalf("expected fallback jsx script src, got %q", body)
+		// Fallback now fetches /jsx/... via an inline module script (Babel.transform),
+		// not a <script src=...> tag. The template escapes slashes, so check for
+		// the path components and the explicit transform call.
+		if !strings.Contains(body, `jsx`) || !strings.Contains(body, `demo`) {
+			t.Fatalf("expected fallback fetch /jsx/demo, got %q", body)
+		}
+		if !strings.Contains(body, `Babel.transform`) {
+			t.Fatalf("expected explicit Babel.transform in fallback, got %q", body)
 		}
 		if !strings.Contains(body, "babel.min.js") {
 			t.Fatalf("expected Babel in fallback mode, got %q", body)
@@ -161,11 +167,18 @@ export default function TypedDemo(): JSX.Element {
 		rec := httptest.NewRecorder()
 		srv.handleView(rec, req)
 		body := rec.Body.String()
-		if !strings.Contains(body, `src="/jsx/typed-demo"`) {
-			t.Fatalf("expected fallback /jsx/ src, got %q", body)
+		// The fallback path fetches /jsx/... and transforms with Babel.transform
+		// explicitly (not via a data-presets script tag), so check for the fetch
+		// URL and the presets value embedded in the inline module script. The
+		// template escapes forward slashes in JS strings, so match accordingly.
+		if !strings.Contains(body, `typed-demo`) || !strings.Contains(body, `jsx`) {
+			t.Fatalf("expected fallback fetch /jsx/ src, got %q", body)
 		}
-		if !strings.Contains(body, `data-presets="typescript,react"`) {
-			t.Fatalf("expected data-presets=typescript,react for tsx fallback, got %q", body)
+		if !strings.Contains(body, `typescript,react`) {
+			t.Fatalf("expected typescript,react presets in fallback, got %q", body)
+		}
+		if !strings.Contains(body, `Babel.transform`) {
+			t.Fatalf("expected explicit Babel.transform in fallback, got %q", body)
 		}
 	})
 
