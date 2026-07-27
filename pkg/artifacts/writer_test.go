@@ -15,6 +15,7 @@ func TestExtensionForType(t *testing.T) {
 		"html":  {".html", nil},
 		"HTML":  {".html", nil},
 		" jsx ": {".jsx", nil},
+		"tsx":   {".tsx", nil},
 		"png":   {"", ErrUnsupportedType},
 		"":      {"", ErrUnsupportedType},
 	}

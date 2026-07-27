@@ -14,7 +14,7 @@ import (
 type Artifact struct {
 	Name          string         // filename without extension, e.g., "business-app"
 	Filename      string         // full filename, e.g., "business-app.jsx"
-	Type          string         // "html" or "jsx"
+	Type          string         // "html", "jsx", or "tsx"
 	Title         string         // extracted from <title> tag, component name, or manifest title
 	Size          int64          // file size in bytes
 	ModifiedAt    time.Time      // last modification time

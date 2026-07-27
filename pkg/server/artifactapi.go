@@ -211,7 +211,7 @@ func (s *Server) writeManifestAndRespond(w http.ResponseWriter, r *http.Request,
 // pushRequest is the JSON body of POST /api/artifacts.
 type pushRequest struct {
 	Name      string                      `json:"name"`      // artifact Name (no extension)
-	Type      string                      `json:"type"`      // "html" | "jsx"
+	Type      string                      `json:"type"`      // "html" | "jsx" | "tsx"
 	Source    string                      `json:"source"`    // artifact source text
 	Manifest  *artifacts.ArtifactManifest `json:"manifest"`  // optional metadata sidecar
 	Overwrite bool                        `json:"overwrite"` // replace an existing artifact

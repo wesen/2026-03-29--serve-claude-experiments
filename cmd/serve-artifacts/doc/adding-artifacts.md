@@ -1,7 +1,7 @@
 ---
 Title: "Adding New Artifacts to the Server"
 Slug: "adding-artifacts"
-Short: "How to add HTML and JSX artifacts so the server can discover and serve them."
+Short: "How to add HTML, JSX, and TSX artifacts so the server can discover and serve them."
 Topics:
 - artifacts
 - getting-started
@@ -17,7 +17,7 @@ SectionType: Tutorial
 ---
 
 The artifact server discovers files by scanning a directory at request time.
-Every `.html` or `.jsx` file in that directory becomes a servable artifact — no
+Every `.html`, `.jsx`, or `.tsx` file in that directory becomes a servable artifact — no
 configuration files, no registration step, no rebuild.  You can also place an
 optional companion manifest named `<artifact-base>.manifest.json` beside the
 artifact to add richer metadata.  Drop a file in, refresh the browser, and it
@@ -27,13 +27,14 @@ render.
 
 ## Supported artifact types
 
-The server recognises two file extensions.  Everything else in the directory is
+The server recognises three file extensions.  Everything else in the directory is
 silently ignored.
 
 | Extension | Type | How it is served |
 |-----------|------|------------------|
 | `.html` / `.htm` | HTML | Served directly as-is with `Content-Type: text/html`. The file must be a complete, self-contained HTML document. |
 | `.jsx` | JSX (React) | Wrapped in a host page that always loads React 18 from esm.sh. Unchanged known artifacts can be served from an embedded precompiled JS bundle, while changed or newly added files fall back to the runtime Babel path and are mounted into `<div id="root">`. |
+| `.tsx` | TSX (TypeScript + React) | Same host page as JSX. The precompiled path uses esbuild's TSX loader to strip types and transform JSX in one pass; the runtime fallback sets `data-presets="typescript,react"` so Babel strips TypeScript types and transforms JSX. **Types are stripped, not type-checked** — an artifact renders even if `tsc` would report errors. |
 
 ## Adding an HTML artifact
 
@@ -204,6 +205,58 @@ interactive counter renders with working state.  If `counter.jsx` is a new file
 that was not part of the generated bundle, it will use the runtime fallback path
 until you regenerate the embedded bundle.
 
+## Adding a TSX (TypeScript + JSX) artifact
+
+TSX artifacts are JSX files authored in TypeScript. The server serves them
+through the same host page as JSX, with one difference: TypeScript types are
+**stripped, not type-checked**. The precompiled path uses esbuild's TSX loader;
+the runtime fallback tells Babel standalone to use the `typescript` preset
+(`data-presets="typescript,react"`). This means an artifact renders even if
+`tsc` would report type errors — `serve-artifacts` is a viewer, not a compiler.
+
+### Requirements
+
+In addition to the JSX requirements, a TSX file may use:
+
+1. Type annotations on function params/returns (`function App(): JSX.Element`).
+2. Generic type arguments (`useState<number>(0)`).
+3. `interface` and `type` declarations.
+4. Type-only imports (`import type { FC } from "react"`).
+
+All of these are erased by esbuild/Babel before the browser runs the code.
+
+### Example: minimal TSX artifact
+
+Save this as `typed-counter.tsx` in your artifacts directory:
+
+```tsx
+import { useState } from "react";
+
+interface CounterProps {
+  start?: number;
+}
+
+export default function TypedCounter(): JSX.Element {
+  const [count, setCount] = useState<number>(0);
+  return (
+    <div style={{ fontFamily: "sans-serif", textAlign: "center", paddingTop: 100 }}>
+      <h1>Count: {count}</h1>
+      <button onClick={() => setCount((c: number) => c + 1)}>Increment</button>
+    </div>
+  );
+}
+```
+
+Then run:
+
+```bash
+serve-artifacts serve --dir ./my-artifacts
+```
+
+Visit `http://localhost:8080` and click "TypedCounter". As a new file it uses
+the runtime Babel fallback (with the TypeScript preset) until you regenerate the
+embedded bundle with `go generate ./pkg/server`.
+
 ### Refreshing the embedded bundle
 
 If you want the current checked-in JSX demos embedded into the binary as
@@ -326,7 +379,7 @@ The script auto-reconnects with a 2-second delay if the connection drops.
 
 | Problem | Cause | Solution |
 |---------|-------|----------|
-| Artifact does not appear in listing | Wrong extension or file is in a subdirectory | Only `.html`, `.htm`, and `.jsx` files in the top-level directory are discovered. Move the file or rename it. |
+| Artifact does not appear in listing | Wrong extension or file is in a subdirectory that is skipped | Only `.html`, `.htm`, `.jsx`, and `.tsx` files are discovered (recursively, skipping `.git`/`node_modules`/dot-dirs). Move the file or rename it. |
 | JSX artifact shows blank page | Default export shape is not recognized | Prefer a named default export or `export default Name;` for a named component. |
 | Known JSX artifact unexpectedly uses Babel fallback | The file changed after the embedded bundle was generated | Run `go generate ./pkg/server` and rebuild the binary if you want that artifact back on the precompiled path. |
 | `/compiled/{name}` returns 404 | The current file contents no longer match the embedded source hash | This is expected after local edits; refresh the bundle or rely on `/jsx/{name}` fallback. |

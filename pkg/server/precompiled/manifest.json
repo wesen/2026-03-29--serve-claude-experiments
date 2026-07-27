@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-07-27T16:18:18Z",
+  "generated_at": "2026-07-27T16:32:46Z",
   "source_dir": "../../imports",
   "entries": [
     {
@@ -80,6 +80,12 @@
       "filename": "pbui-gog.jsx",
       "script_file": "pbui-gog.js",
       "source_sha256": "b55e788b421746c314c80fc128dac732a9e14c0fa42e0795a877024261c49255"
+    },
+    {
+      "name": "pbui-gog-duckdb",
+      "filename": "pbui-gog-duckdb.tsx",
+      "script_file": "pbui-gog-duckdb.js",
+      "source_sha256": "bae161b22009ce7ff6ed48a9190cdc65d0902b3b58c39c2abc02a84a61929547"
     },
     {
       "name": "pbui-landing",
