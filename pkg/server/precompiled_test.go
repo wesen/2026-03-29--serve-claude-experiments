@@ -130,3 +130,64 @@ func TestHandleViewSwitchesBetweenPrecompiledAndFallback(t *testing.T) {
 		}
 	})
 }
+
+func TestHandleViewTSXFallbackSetsPresets(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := `import { useState } from "react";
+export default function TypedDemo(): JSX.Element {
+  const [n, setN] = useState<number>(0);
+  return <button onClick={() => setN((c: number) => c + 1)}>{n}</button>;
+}`
+	path := filepath.Join(dir, "typed-demo.tsx")
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatalf("writing source file: %v", err)
+	}
+
+	jsxHostTmpl, err := template.New("jsx-host.html").ParseFS(templateFS, "templates/jsx-host.html")
+	if err != nil {
+		t.Fatalf("parsing template: %v", err)
+	}
+
+	t.Run("fallback sets typescript preset", func(t *testing.T) {
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/typed-demo", nil)
+		req.SetPathValue("name", "typed-demo")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		if !strings.Contains(body, `src="/jsx/typed-demo"`) {
+			t.Fatalf("expected fallback /jsx/ src, got %q", body)
+		}
+		if !strings.Contains(body, `data-presets="typescript,react"`) {
+			t.Fatalf("expected data-presets=typescript,react for tsx fallback, got %q", body)
+		}
+	})
+
+	t.Run("precompiled mode omits presets", func(t *testing.T) {
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{"typed-demo": {Name: "typed-demo", ScriptFile: "typed-demo.js", SourceSHA256: jsx.SourceSHA256([]byte(source))}}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/typed-demo", nil)
+		req.SetPathValue("name", "typed-demo")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		if !strings.Contains(body, `src="/compiled/typed-demo"`) {
+			t.Fatalf("expected compiled src, got %q", body)
+		}
+		if strings.Contains(body, "data-presets") {
+			t.Fatalf("did not expect data-presets in precompiled mode, got %q", body)
+		}
+		if strings.Contains(body, "babel.min.js") {
+			t.Fatalf("did not expect Babel in precompiled mode, got %q", body)
+		}
+	})
+}

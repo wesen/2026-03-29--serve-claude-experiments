@@ -47,6 +47,6 @@
   {{if .Watch}}<script>
 (function(){var es=new EventSource("/events");es.onmessage=function(e){if(e.data==="reload")location.reload()};es.onerror=function(){setTimeout(function(){location.reload()},2000)};})();
   </script>{{end}}
-  <script type="{{.ScriptType}}" {{if .LoadBabel}}data-type="module"{{end}} src="{{.ScriptSrc}}"></script>
+  <script type="{{.ScriptType}}" {{if .LoadBabel}}data-type="module"{{end}} {{if .Presets}}data-presets="{{.Presets}}"{{end}} src="{{.ScriptSrc}}"></script>
 </body>
 </html>

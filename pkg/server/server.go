@@ -595,14 +595,19 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(modified))
 
-	case "jsx":
+	case "jsx", "tsx":
 		scriptSrc := "/jsx/" + artifact.Name
 		scriptType := "text/babel"
 		loadBabel := true
+		presets := ""
+		if artifact.Type == "tsx" {
+			presets = "typescript,react"
+		}
 		if entry, err := s.precompiled.resolve(artifact); err == nil && entry != nil {
 			scriptSrc = "/compiled/" + artifact.Name
 			scriptType = "module"
 			loadBabel = false
+			presets = ""
 		} else if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -617,6 +622,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 			"ScriptSrc":  scriptSrc,
 			"ScriptType": scriptType,
 			"LoadBabel":  loadBabel,
+			"Presets":    presets,
 		})
 	}
 }
