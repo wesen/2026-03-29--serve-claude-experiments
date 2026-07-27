@@ -3,5 +3,8 @@
   "description": "PBUI Grammar-of-Graphics workbench backed by DuckDB-WASM: typed live presentations, in-browser SQL analytics, split-tree window manager.",
   "tags": ["pbui", "duckdb", "analytics", "shell", "clim", "wasm"],
   "original_date": "2026-07-27",
-  "links": []
+  "links": [],
+  "imports": {
+    "@duckdb/duckdb-wasm": "https://esm.sh/@duckdb/duckdb-wasm@1.29.0?bundle"
+  }
 }

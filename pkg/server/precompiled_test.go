@@ -191,3 +191,68 @@ export default function TypedDemo(): JSX.Element {
 		}
 	})
 }
+
+func TestHandleViewMergesManifestImportsIntoImportMap(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := `export default function Demo(){ return <div/>; }`
+	if err := os.WriteFile(filepath.Join(dir, "demo.jsx"), []byte(source), 0o644); err != nil {
+		t.Fatalf("writing source: %v", err)
+	}
+	// Manifest declaring an extra import-map entry.
+	manifest := `{"title":"Demo","imports":{"@duckdb/duckdb-wasm":"https://esm.sh/@duckdb/duckdb-wasm@1.29.0"}}`
+	if err := os.WriteFile(filepath.Join(dir, "demo.manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("writing manifest: %v", err)
+	}
+
+	jsxHostTmpl, err := template.New("jsx-host.html").ParseFS(templateFS, "templates/jsx-host.html")
+	if err != nil {
+		t.Fatalf("parsing template: %v", err)
+	}
+
+	t.Run("extra import present in host page", func(t *testing.T) {
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/demo", nil)
+		req.SetPathValue("name", "demo")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		// The declared import must appear as a clean (unescaped) JSON entry.
+		if !strings.Contains(body, `"@duckdb/duckdb-wasm": "https://esm.sh/@duckdb/duckdb-wasm@1.29.0"`) {
+			t.Fatalf("expected extra import-map entry in host page, got:\n%s", body)
+		}
+		// Must not be HTML-escaped (the template.HTML fix).
+		if strings.Contains(body, "&#34;@duckdb") {
+			t.Fatalf("import-map entry was HTML-escaped (should be template.HTML): got %q", body)
+		}
+	})
+
+	t.Run("artifact without imports has no extra entry", func(t *testing.T) {
+		dir2 := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir2, "plain.jsx"), []byte(source), 0o644); err != nil {
+			t.Fatalf("writing source: %v", err)
+		}
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir2),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/plain", nil)
+		req.SetPathValue("name", "plain")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		if strings.Contains(body, "duckdb") {
+			t.Fatalf("plain artifact should not contain duckdb import, got:\n%s", body)
+		}
+		// The import map should still close cleanly (no dangling comma).
+		if !strings.Contains(body, `"date-fns": "https://esm.sh/date-fns@3"`) {
+			t.Fatalf("expected shared import map entries, got:\n%s", body)
+		}
+	})
+}

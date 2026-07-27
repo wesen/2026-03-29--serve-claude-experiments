@@ -12,20 +12,21 @@ import (
 
 // Artifact represents a single Claude artifact file.
 type Artifact struct {
-	Name          string         // filename without extension, e.g., "business-app"
-	Filename      string         // full filename, e.g., "business-app.jsx"
-	Type          string         // "html", "jsx", or "tsx"
-	Title         string         // extracted from <title> tag, component name, or manifest title
-	Size          int64          // file size in bytes
-	ModifiedAt    time.Time      // last modification time
-	Path          string         // absolute path on disk
-	Description   string         // manifest description
-	Tags          []string       // manifest tags
-	OriginalDate  string         // manifest original date in YYYY-MM-DD format
-	Links         []ArtifactLink // manifest links
-	ManifestPath  string         // absolute path to manifest, if present
-	HasManifest   bool           // whether a companion manifest file was found
-	ManifestError string         // validation or parse error for the manifest, if any
+	Name          string            // filename without extension, e.g., "business-app"
+	Filename      string            // full filename, e.g., "business-app.jsx"
+	Type          string            // "html", "jsx", or "tsx"
+	Title         string            // extracted from <title> tag, component name, or manifest title
+	Size          int64             // file size in bytes
+	ModifiedAt    time.Time         // last modification time
+	Path          string            // absolute path on disk
+	Description   string            // manifest description
+	Tags          []string          // manifest tags
+	OriginalDate  string            // manifest original date in YYYY-MM-DD format
+	Links         []ArtifactLink    // manifest links
+	Imports       map[string]string // manifest import-map entries (bare specifier -> URL)
+	ManifestPath  string            // absolute path to manifest, if present
+	HasManifest   bool              // whether a companion manifest file was found
+	ManifestError string            // validation or parse error for the manifest, if any
 
 	// Provenance, ingested from a conversation export's meta.json when the
 	// artifact lives at "<conversation-uuid>/artifacts/<file>". Empty otherwise.

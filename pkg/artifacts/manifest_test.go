@@ -105,3 +105,73 @@ func writeTestFile(t *testing.T, path string, content string) {
 		t.Fatalf("writing %s: %v", path, err)
 	}
 }
+
+func TestManifestImportsValidatedAndApplied(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "demo.jsx"), `export default function Demo(){ return <div/>; }`)
+	writeTestFile(t, filepath.Join(dir, "demo.manifest.json"), `{
+  "title": "Demo",
+  "imports": {
+    "@duckdb/duckdb-wasm": "https://esm.sh/@duckdb/duckdb-wasm@1.29.0",
+    "my-lib": "./vendor/my-lib.js"
+  }
+}`)
+
+	arts, err := NewScanner(dir).Scan()
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(arts) != 1 {
+		t.Fatalf("expected 1 artifact, got %d", len(arts))
+	}
+	a := arts[0]
+	if a.ManifestError != "" {
+		t.Fatalf("unexpected manifest error: %q", a.ManifestError)
+	}
+	if len(a.Imports) != 2 {
+		t.Fatalf("expected 2 imports, got %d: %#v", len(a.Imports), a.Imports)
+	}
+	if a.Imports["@duckdb/duckdb-wasm"] != "https://esm.sh/@duckdb/duckdb-wasm@1.29.0" {
+		t.Fatalf("unexpected duckdb url: %q", a.Imports["@duckdb/duckdb-wasm"])
+	}
+	if a.Imports["my-lib"] != "./vendor/my-lib.js" {
+		t.Fatalf("unexpected my-lib url: %q", a.Imports["my-lib"])
+	}
+}
+
+func TestManifestImportsRejectsBadEntries(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		json string
+	}{
+		{
+			name: "absolute specifier with scheme",
+			json: `{"title":"D","imports":{"https://evil.com/x":"https://esm.sh/x"}}`,
+		},
+		{
+			name: "non-http scheme",
+			json: `{"title":"D","imports":{"my-lib":"file:///etc/passwd"}}`,
+		},
+		{
+			name: "blank value",
+			json: `{"title":"D","imports":{"my-lib":""}}`,
+		},
+	}
+	for _, c := range cases {
+		c := c
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "demo.manifest.json")
+			writeTestFile(t, path, c.json)
+			_, err := loadManifest(path)
+			if err == nil {
+				t.Fatalf("expected error for %s", c.name)
+			}
+		})
+	}
+}

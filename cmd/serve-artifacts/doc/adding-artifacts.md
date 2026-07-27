@@ -315,6 +315,7 @@ Supported fields:
 | `tags` | string[] | Search/filter metadata and tag chips |
 | `original_date` | string | Best-effort source date in `YYYY-MM-DD` form |
 | `links` | object[] | Optional related links with `label` and `url` |
+| `imports` | object | Extra import-map entries merged into the JSX/TSX host page for this artifact only. Keys are bare module specifiers (e.g. `"@duckdb/duckdb-wasm"`); values are absolute `http`/`https` URLs or relative paths. Use this when an artifact does `import("...")` of a module not in the shared import map. |
 
 Example:
 

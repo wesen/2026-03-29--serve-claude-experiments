@@ -22,7 +22,8 @@
       "lucide-react": "https://esm.sh/lucide-react@0.436.0?external=react",
       "clsx": "https://esm.sh/clsx@2",
       "three": "https://esm.sh/three@0.168.0",
-      "date-fns": "https://esm.sh/date-fns@3"
+      "date-fns": "https://esm.sh/date-fns@3"{{if .ExtraImports}},
+      {{.ExtraImports}}{{end}}
     }
   }
   </script>
