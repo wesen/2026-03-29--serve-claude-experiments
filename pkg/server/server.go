@@ -625,7 +625,7 @@ func (s *Server) handleCompiledJSX(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
 	artifact, err := s.scanner.FindByName(name)
-	if err != nil || artifact.Type != "jsx" {
+	if err != nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		http.NotFound(w, r)
 		return
 	}
@@ -657,7 +657,7 @@ func (s *Server) handleJSX(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
 	artifact, err := s.scanner.FindByName(name)
-	if err != nil || artifact.Type != "jsx" {
+	if err != nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		http.NotFound(w, r)
 		return
 	}

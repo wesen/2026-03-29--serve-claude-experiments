@@ -35,9 +35,13 @@ func SourceSHA256(source []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func CompileModule(moduleSource string, sourcefile string) (string, error) {
+func CompileModule(moduleSource string, sourcefile string, isTSX bool) (string, error) {
+	loader := api.LoaderJSX
+	if isTSX {
+		loader = api.LoaderTSX
+	}
 	result := api.Transform(moduleSource, api.TransformOptions{
-		Loader:      api.LoaderJSX,
+		Loader:      loader,
 		Format:      api.FormatESModule,
 		Target:      api.ES2020,
 		JSX:         api.JSXTransform,
@@ -71,11 +75,12 @@ func GenerateBundle(sourceDir string, outputDir string) (*BundleManifest, error)
 	}
 
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".jsx" {
+		ext := filepath.Ext(entry.Name())
+		if entry.IsDir() || (ext != ".jsx" && ext != ".tsx") {
 			continue
 		}
-
-		name := strings.TrimSuffix(entry.Name(), ".jsx")
+		isTSX := ext == ".tsx"
+		name := strings.TrimSuffix(entry.Name(), ext)
 		sourcePath := filepath.Join(sourceDir, entry.Name())
 		sourceBytes, err := os.ReadFile(sourcePath)
 		if err != nil {
@@ -86,7 +91,7 @@ func GenerateBundle(sourceDir string, outputDir string) (*BundleManifest, error)
 		if err != nil {
 			return nil, fmt.Errorf("building JSX module for %s: %w", sourcePath, err)
 		}
-		compiled, err := CompileModule(moduleSource, entry.Name())
+		compiled, err := CompileModule(moduleSource, entry.Name(), isTSX)
 		if err != nil {
 			return nil, fmt.Errorf("compiling %s: %w", sourcePath, err)
 		}

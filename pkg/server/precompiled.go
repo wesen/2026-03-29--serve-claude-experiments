@@ -39,7 +39,7 @@ func loadEmbeddedPrecompiledBundle() (*precompiledBundle, error) {
 }
 
 func (b *precompiledBundle) resolve(artifact *artifacts.Artifact) (*jsx.BundleEntry, error) {
-	if b == nil || artifact == nil || artifact.Type != "jsx" {
+	if b == nil || artifact == nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		return nil, nil
 	}
 

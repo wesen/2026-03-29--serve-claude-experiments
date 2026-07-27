@@ -98,6 +98,8 @@ func (s *Scanner) Scan() ([]Artifact, error) {
 			typ = "html"
 		case ".jsx":
 			typ = "jsx"
+		case ".tsx":
+			typ = "tsx"
 		default:
 			return nil
 		}
@@ -257,7 +259,7 @@ func extractTitle(path string, artifactType string) string {
 	switch artifactType {
 	case "html":
 		return extractHTMLTitle(path)
-	case "jsx":
+	case "jsx", "tsx":
 		return extractJSXComponentName(path)
 	default:
 		return ""
