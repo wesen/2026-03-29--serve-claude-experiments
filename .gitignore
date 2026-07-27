@@ -1,3 +1,4 @@
 /serve-artifacts
 *.png
 .playwright-mcp/
+.devctl/

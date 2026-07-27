@@ -49,7 +49,7 @@ Examples:
 				),
 				fields.New("type", fields.TypeString,
 					fields.WithDefault(""),
-					fields.WithHelp("Filter by type (html, jsx)"),
+					fields.WithHelp("Filter by type (html, jsx, tsx)"),
 				),
 			),
 			cmds.WithSections(glazedSection),

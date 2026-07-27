@@ -22,6 +22,12 @@ type ArtifactManifest struct {
 	Tags         []string       `json:"tags"`
 	OriginalDate string         `json:"original_date"`
 	Links        []ArtifactLink `json:"links"`
+	// Imports declares extra import-map entries merged into the JSX/TSX host
+	// page for this artifact only. Keys are bare module specifiers (e.g.
+	// "@duckdb/duckdb-wasm"); values are absolute URLs (http/https) or relative
+	// paths the server serves. This lets an artifact pull in a third-party
+	// dependency without editing the shared host template.
+	Imports map[string]string `json:"imports"`
 }
 
 func isManifestFile(name string) bool {
@@ -92,6 +98,26 @@ func validateManifest(m *ArtifactManifest) error {
 	m.Title = strings.TrimSpace(m.Title)
 	m.Description = strings.TrimSpace(m.Description)
 
+	// Imports: keys are bare module specifiers (non-empty, no scheme), values
+	// are absolute http/https URLs or relative paths. Reject blanks and
+	// non-http(s) absolute URLs so a manifest can't point at file:// etc.
+	for spec, target := range m.Imports {
+		spec = strings.TrimSpace(spec)
+		target = strings.TrimSpace(target)
+		if spec == "" || target == "" {
+			return fmt.Errorf("validating manifest: imports entries must have non-empty specifier and URL")
+		}
+		if strings.Contains(spec, ":") {
+			return fmt.Errorf("validating manifest: import specifier %q must be a bare module specifier, not an absolute URL", spec)
+		}
+		if u, err := url.Parse(target); err == nil && u.IsAbs() {
+			if u.Scheme != "http" && u.Scheme != "https" {
+				return fmt.Errorf("validating manifest: import %q URL must use http or https, got scheme %q", spec, u.Scheme)
+			}
+		}
+		m.Imports[spec] = target
+	}
+
 	return nil
 }
 
@@ -103,4 +129,10 @@ func applyManifest(a *Artifact, m *ArtifactManifest) {
 	a.Tags = append([]string(nil), m.Tags...)
 	a.OriginalDate = m.OriginalDate
 	a.Links = append([]ArtifactLink(nil), m.Links...)
+	if len(m.Imports) > 0 {
+		a.Imports = make(map[string]string, len(m.Imports))
+		for k, v := range m.Imports {
+			a.Imports[k] = v
+		}
+	}
 }

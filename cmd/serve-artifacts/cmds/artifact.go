@@ -120,7 +120,7 @@ func NewArtifactListCommand() (*ArtifactListCommand, error) {
 		cmds.WithShort("List artifacts from a running server"),
 		cmds.WithFlags(
 			fields.New("query", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Full-text query (same syntax as the search box)")),
-			fields.New("type", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Filter by type (html, jsx)")),
+			fields.New("type", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Filter by type (html, jsx, tsx)")),
 			fields.New("tag", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Filter by tag")),
 			fields.New("limit", fields.TypeInteger, fields.WithDefault(200), fields.WithHelp("Maximum results")),
 		),
@@ -385,9 +385,9 @@ func NewArtifactPushCommand() (*ArtifactPushCommand, error) {
 	return &ArtifactPushCommand{cmds.NewCommandDescription("push",
 		cmds.WithShort("Push a new artifact to the server"),
 		cmds.WithFlags(
-			fields.New("file", fields.TypeString, fields.WithRequired(true), fields.WithHelp("Path to the artifact source file (.html or .jsx)")),
+			fields.New("file", fields.TypeString, fields.WithRequired(true), fields.WithHelp("Path to the artifact source file (.html, .jsx, or .tsx)")),
 			fields.New("name", fields.TypeString, fields.WithRequired(true), fields.WithHelp("Target artifact name (slash path without extension)")),
-			fields.New("type", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Artifact type (html|jsx); inferred from the file extension if empty")),
+			fields.New("type", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Artifact type (html|jsx|tsx); inferred from the file extension if empty")),
 			fields.New("title", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Seed the manifest title")),
 			fields.New("description", fields.TypeString, fields.WithDefault(""), fields.WithHelp("Seed the manifest description")),
 			fields.New("tag", fields.TypeStringList, fields.WithDefault([]string{}), fields.WithHelp("Seed manifest tags (repeatable)")),
@@ -419,8 +419,10 @@ func (c *ArtifactPushCommand) RunIntoWriter(ctx context.Context, vals *values.Va
 			typ = "html"
 		case ".jsx":
 			typ = "jsx"
+		case ".tsx":
+			typ = "tsx"
 		default:
-			return fmt.Errorf("cannot infer type from %q; pass --type html|jsx", s.File)
+			return fmt.Errorf("cannot infer type from %q; pass --type html|jsx|tsx", s.File)
 		}
 	}
 

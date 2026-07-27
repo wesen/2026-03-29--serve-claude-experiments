@@ -605,6 +605,7 @@ ${rows.join("\n")}
   );
 }
 const __artifactDefault = App;
-import { createRoot } from "react-dom/client";
-const root = createRoot(document.getElementById("root"));
-root.render(React.createElement(__artifactDefault));
+import { createRoot as __artifactCreateRoot } from "react-dom/client";
+import * as __artifactReactNS from "react";
+const __artifactRoot = __artifactCreateRoot(document.getElementById("root"));
+__artifactRoot.render(__artifactReactNS.createElement(__artifactDefault));

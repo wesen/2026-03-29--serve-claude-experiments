@@ -1,0 +1,7 @@
+{
+  "title": "PBUI · Grammar of Graphics Workbench",
+  "description": "CLIM/Genera 'Dynamic Windows' analytics shell for ggplot2/tidyverse-style chart construction: typed live presentations (dataset, field, step, geom, datum, chart), object accept from any tile, split-tree window manager with multiple chart documents.",
+  "tags": ["pbui", "grammar-of-graphics", "ggplot2", "analytics", "shell", "clim"],
+  "original_date": "2026-07-23",
+  "links": []
+}

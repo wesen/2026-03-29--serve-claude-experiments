@@ -54,14 +54,17 @@ func WriteManifest(path string, m *ArtifactManifest) error {
 	return WriteFileAtomic(path, append(b, '\n'))
 }
 
-// ExtensionForType maps an artifact type ("html", "jsx") to its file extension.
-// Unknown types return ErrUnsupportedType — push only accepts renderable types.
+// ExtensionForType maps an artifact type ("html", "jsx", "tsx") to its file
+// extension. Unknown types return ErrUnsupportedType — push only accepts
+// renderable types.
 func ExtensionForType(typ string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(typ)) {
 	case "html":
 		return ".html", nil
 	case "jsx":
 		return ".jsx", nil
+	case "tsx":
+		return ".tsx", nil
 	default:
 		return "", fmt.Errorf("%q: %w", typ, ErrUnsupportedType)
 	}

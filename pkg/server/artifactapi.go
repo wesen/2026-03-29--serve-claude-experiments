@@ -138,6 +138,7 @@ type manifestPatch struct {
 	Tags         *[]string                 `json:"tags"`
 	OriginalDate *string                   `json:"original_date"`
 	Links        *[]artifacts.ArtifactLink `json:"links"`
+	Imports      *map[string]string        `json:"imports"`
 }
 
 // handleManifestPatch merges the present fields of the request into the artifact's
@@ -176,6 +177,9 @@ func (s *Server) handleManifestPatch(w http.ResponseWriter, r *http.Request) {
 	if patch.Links != nil {
 		m.Links = *patch.Links
 	}
+	if patch.Imports != nil {
+		m.Imports = *patch.Imports
+	}
 	s.writeManifestAndRespond(w, r, name, &m)
 }
 
@@ -211,7 +215,7 @@ func (s *Server) writeManifestAndRespond(w http.ResponseWriter, r *http.Request,
 // pushRequest is the JSON body of POST /api/artifacts.
 type pushRequest struct {
 	Name      string                      `json:"name"`      // artifact Name (no extension)
-	Type      string                      `json:"type"`      // "html" | "jsx"
+	Type      string                      `json:"type"`      // "html" | "jsx" | "tsx"
 	Source    string                      `json:"source"`    // artifact source text
 	Manifest  *artifacts.ArtifactManifest `json:"manifest"`  // optional metadata sidecar
 	Overwrite bool                        `json:"overwrite"` // replace an existing artifact

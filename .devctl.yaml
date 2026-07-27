@@ -1,0 +1,6 @@
+plugins:
+  - id: serve-artifacts
+    path: python3
+    args:
+      - ./plugins/serve-artifacts-dev.py
+    priority: 10

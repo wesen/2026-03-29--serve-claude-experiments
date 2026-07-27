@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-03-29T14:59:09Z",
+  "generated_at": "2026-07-27T18:19:12Z",
   "source_dir": "../../imports",
   "entries": [
     {
@@ -70,6 +70,36 @@
       "source_sha256": "cd67f3c96b6c7e401d7ef236d872216a14d2ebf01092ab91ba7254b1f950a5b6"
     },
     {
+      "name": "pbui-basketball",
+      "filename": "pbui-basketball.jsx",
+      "script_file": "pbui-basketball.js",
+      "source_sha256": "e944ba14d1993d7f2ba13d0c79408cc21851087e1cd4d4a534cde6ef8b5d5a2c"
+    },
+    {
+      "name": "pbui-gog",
+      "filename": "pbui-gog.jsx",
+      "script_file": "pbui-gog.js",
+      "source_sha256": "b55e788b421746c314c80fc128dac732a9e14c0fa42e0795a877024261c49255"
+    },
+    {
+      "name": "pbui-gog-duckdb",
+      "filename": "pbui-gog-duckdb.tsx",
+      "script_file": "pbui-gog-duckdb.js",
+      "source_sha256": "bae161b22009ce7ff6ed48a9190cdc65d0902b3b58c39c2abc02a84a61929547"
+    },
+    {
+      "name": "pbui-landing",
+      "filename": "pbui-landing.jsx",
+      "script_file": "pbui-landing.js",
+      "source_sha256": "a543ea2a82213cfe064651bf7f9833dfa335ed9313af61fdadb05ec2a85aed74"
+    },
+    {
+      "name": "pbui-shell",
+      "filename": "pbui-shell.jsx",
+      "script_file": "pbui-shell.js",
+      "source_sha256": "ae4f660a6ab808c65d0b58e99cc17d4c254dd0c3c9e686d74759e40db6a9576d"
+    },
+    {
       "name": "playwright-browser",
       "filename": "playwright-browser.jsx",
       "script_file": "playwright-browser.js",
@@ -92,6 +122,12 @@
       "filename": "trace-to-patch.jsx",
       "script_file": "trace-to-patch.js",
       "source_sha256": "097fa46181c06dbaae44f0405fc5e72940feeb6687df899d7d4bebebd57956fa"
+    },
+    {
+      "name": "tsdemo",
+      "filename": "tsdemo.tsx",
+      "script_file": "tsdemo.js",
+      "source_sha256": "fa0e08248cea93de8997540e447811087a0e610d4e5e094927aa92867b727619"
     }
   ]
 }

@@ -595,14 +595,19 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write([]byte(modified))
 
-	case "jsx":
+	case "jsx", "tsx":
 		scriptSrc := "/jsx/" + artifact.Name
 		scriptType := "text/babel"
 		loadBabel := true
+		presets := ""
+		if artifact.Type == "tsx" {
+			presets = "typescript,react"
+		}
 		if entry, err := s.precompiled.resolve(artifact); err == nil && entry != nil {
 			scriptSrc = "/compiled/" + artifact.Name
 			scriptType = "module"
 			loadBabel = false
+			presets = ""
 		} else if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -610,22 +615,49 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		s.jsxHostTemplate.Execute(w, map[string]interface{}{
-			"Title":      artifact.Title,
-			"Name":       artifact.Name,
-			"Watch":      s.watch,
-			"Embed":      embed,
-			"ScriptSrc":  scriptSrc,
-			"ScriptType": scriptType,
-			"LoadBabel":  loadBabel,
+			"Title":        artifact.Title,
+			"Name":         artifact.Name,
+			"Watch":        s.watch,
+			"Embed":        embed,
+			"ScriptSrc":    scriptSrc,
+			"ScriptType":   scriptType,
+			"LoadBabel":    loadBabel,
+			"Presets":      presets,
+			"ExtraImports": template.HTML(extraImportsJSON(artifact.Imports)),
 		})
 	}
+}
+
+// extraImportsJSON renders an artifact's manifest-declared import-map entries as
+// a JSON object fragment (without surrounding braces) suitable for splicing into
+// the host page's import map after the shared entries. Returns "" when the
+// artifact declares no extra imports, so the template omits the leading comma.
+// Each key/value is json.Marshal'd so specifiers and URLs are escaped safely.
+func extraImportsJSON(imports map[string]string) string {
+	if len(imports) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	first := true
+	for spec, target := range imports {
+		if !first {
+			b.WriteString(",\n      ")
+		}
+		first = false
+		kb, _ := json.Marshal(spec)
+		vb, _ := json.Marshal(target)
+		b.Write(kb)
+		b.WriteString(": ")
+		b.Write(vb)
+	}
+	return b.String()
 }
 
 func (s *Server) handleCompiledJSX(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
 	artifact, err := s.scanner.FindByName(name)
-	if err != nil || artifact.Type != "jsx" {
+	if err != nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		http.NotFound(w, r)
 		return
 	}
@@ -657,7 +689,7 @@ func (s *Server) handleJSX(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
 	artifact, err := s.scanner.FindByName(name)
-	if err != nil || artifact.Type != "jsx" {
+	if err != nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		http.NotFound(w, r)
 		return
 	}

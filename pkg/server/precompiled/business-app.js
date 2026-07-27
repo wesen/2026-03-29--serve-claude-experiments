@@ -692,6 +692,7 @@ function App() {
   )))), /* @__PURE__ */ React.createElement("div", { className: "sb-spacer" }), /* @__PURE__ */ React.createElement("div", { className: "sb-footer" }, /* @__PURE__ */ React.createElement("div", { style: { fontWeight: 500 } }, "Single-Member LLC"), /* @__PURE__ */ React.createElement("div", { className: "sb-footer-sub" }, "Disregarded Entity"), /* @__PURE__ */ React.createElement("div", { className: "sb-footer-sub", style: { fontSize: 9, marginTop: 3 } }, "FY 2025  \xB7  Schedule C"))), /* @__PURE__ */ React.createElement("div", { className: "main" }, render())))));
 }
 const __artifactDefault = App;
-import { createRoot } from "react-dom/client";
-const root = createRoot(document.getElementById("root"));
-root.render(React.createElement(__artifactDefault));
+import { createRoot as __artifactCreateRoot } from "react-dom/client";
+import * as __artifactReactNS from "react";
+const __artifactRoot = __artifactCreateRoot(document.getElementById("root"));
+__artifactRoot.render(__artifactReactNS.createElement(__artifactDefault));

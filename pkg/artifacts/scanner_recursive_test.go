@@ -54,6 +54,35 @@ func TestScanRecursesSubdirectories(t *testing.T) {
 	}
 }
 
+func TestScanDiscoversTSX(t *testing.T) {
+	root := t.TempDir()
+	// A TSX file with TypeScript annotations must be discovered as type "tsx".
+	writeFile(t, filepath.Join(root, "typed-counter.tsx"),
+		`import { useState } from "react";
+export default function TypedCounter(): JSX.Element {
+  const [n, setN] = useState<number>(0);
+  return <button onClick={() => setN((c: number) => c + 1)}>{n}</button>;
+}`)
+
+	arts, err := NewScanner(root).Scan()
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(arts) != 1 {
+		t.Fatalf("expected 1 artifact, got %d: %+v", len(arts), arts)
+	}
+	a := arts[0]
+	if a.Type != "tsx" {
+		t.Fatalf("expected type tsx, got %q", a.Type)
+	}
+	if a.Title != "TypedCounter" {
+		t.Fatalf("expected title TypedCounter (regex stops before return-type annotation), got %q", a.Title)
+	}
+	if a.Filename != "typed-counter.tsx" {
+		t.Fatalf("expected filename typed-counter.tsx, got %q", a.Filename)
+	}
+}
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {

@@ -130,3 +130,129 @@ func TestHandleViewSwitchesBetweenPrecompiledAndFallback(t *testing.T) {
 		}
 	})
 }
+
+func TestHandleViewTSXFallbackSetsPresets(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := `import { useState } from "react";
+export default function TypedDemo(): JSX.Element {
+  const [n, setN] = useState<number>(0);
+  return <button onClick={() => setN((c: number) => c + 1)}>{n}</button>;
+}`
+	path := filepath.Join(dir, "typed-demo.tsx")
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatalf("writing source file: %v", err)
+	}
+
+	jsxHostTmpl, err := template.New("jsx-host.html").ParseFS(templateFS, "templates/jsx-host.html")
+	if err != nil {
+		t.Fatalf("parsing template: %v", err)
+	}
+
+	t.Run("fallback sets typescript preset", func(t *testing.T) {
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/typed-demo", nil)
+		req.SetPathValue("name", "typed-demo")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		if !strings.Contains(body, `src="/jsx/typed-demo"`) {
+			t.Fatalf("expected fallback /jsx/ src, got %q", body)
+		}
+		if !strings.Contains(body, `data-presets="typescript,react"`) {
+			t.Fatalf("expected data-presets=typescript,react for tsx fallback, got %q", body)
+		}
+	})
+
+	t.Run("precompiled mode omits presets", func(t *testing.T) {
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{"typed-demo": {Name: "typed-demo", ScriptFile: "typed-demo.js", SourceSHA256: jsx.SourceSHA256([]byte(source))}}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/typed-demo", nil)
+		req.SetPathValue("name", "typed-demo")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		if !strings.Contains(body, `src="/compiled/typed-demo"`) {
+			t.Fatalf("expected compiled src, got %q", body)
+		}
+		if strings.Contains(body, "data-presets") {
+			t.Fatalf("did not expect data-presets in precompiled mode, got %q", body)
+		}
+		if strings.Contains(body, "babel.min.js") {
+			t.Fatalf("did not expect Babel in precompiled mode, got %q", body)
+		}
+	})
+}
+
+func TestHandleViewMergesManifestImportsIntoImportMap(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := `export default function Demo(){ return <div/>; }`
+	if err := os.WriteFile(filepath.Join(dir, "demo.jsx"), []byte(source), 0o644); err != nil {
+		t.Fatalf("writing source: %v", err)
+	}
+	// Manifest declaring an extra import-map entry.
+	manifest := `{"title":"Demo","imports":{"@duckdb/duckdb-wasm":"https://esm.sh/@duckdb/duckdb-wasm@1.29.0"}}`
+	if err := os.WriteFile(filepath.Join(dir, "demo.manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("writing manifest: %v", err)
+	}
+
+	jsxHostTmpl, err := template.New("jsx-host.html").ParseFS(templateFS, "templates/jsx-host.html")
+	if err != nil {
+		t.Fatalf("parsing template: %v", err)
+	}
+
+	t.Run("extra import present in host page", func(t *testing.T) {
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/demo", nil)
+		req.SetPathValue("name", "demo")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		// The declared import must appear as a clean (unescaped) JSON entry.
+		if !strings.Contains(body, `"@duckdb/duckdb-wasm": "https://esm.sh/@duckdb/duckdb-wasm@1.29.0"`) {
+			t.Fatalf("expected extra import-map entry in host page, got:\n%s", body)
+		}
+		// Must not be HTML-escaped (the template.HTML fix).
+		if strings.Contains(body, "&#34;@duckdb") {
+			t.Fatalf("import-map entry was HTML-escaped (should be template.HTML): got %q", body)
+		}
+	})
+
+	t.Run("artifact without imports has no extra entry", func(t *testing.T) {
+		dir2 := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir2, "plain.jsx"), []byte(source), 0o644); err != nil {
+			t.Fatalf("writing source: %v", err)
+		}
+		srv := &Server{
+			scanner:         artifacts.NewScanner(dir2),
+			precompiled:     &precompiledBundle{entries: map[string]jsx.BundleEntry{}},
+			jsxHostTemplate: jsxHostTmpl,
+		}
+		req := httptest.NewRequest("GET", "/view/plain", nil)
+		req.SetPathValue("name", "plain")
+		rec := httptest.NewRecorder()
+		srv.handleView(rec, req)
+		body := rec.Body.String()
+		if strings.Contains(body, "duckdb") {
+			t.Fatalf("plain artifact should not contain duckdb import, got:\n%s", body)
+		}
+		// The import map should still close cleanly (no dangling comma).
+		if !strings.Contains(body, `"date-fns": "https://esm.sh/date-fns@3"`) {
+			t.Fatalf("expected shared import map entries, got:\n%s", body)
+		}
+	})
+}
