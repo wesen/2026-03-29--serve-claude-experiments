@@ -599,7 +599,10 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		scriptSrc := "/jsx/" + artifact.Name
 		scriptType := "text/babel"
 		loadBabel := true
-		presets := ""
+		// Babel standalone's auto script-tag handler applies the react preset by
+		// default for text/babel scripts. Our explicit Babel.transform call does
+		// not, so we must always include react, and add typescript for TSX.
+		presets := "react"
 		if artifact.Type == "tsx" {
 			presets = "typescript,react"
 		}
