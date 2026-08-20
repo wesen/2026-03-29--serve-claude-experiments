@@ -43,6 +43,20 @@ topics:
       description: 'topic: markdown'
     - slug: slides
       description: 'topic: slides'
+    - slug: claude-artifacts
+      description: Claude.ai artifacts (HTML/JSX/TSX) and their import/serving
+    - slug: import
+      description: Importing data/artifacts from external sources into a system
+    - slug: serve-artifacts
+      description: The serve-artifacts Go server that serves Claude.ai artifacts (artifacts.yolo.scapegoat.dev)
+    - slug: go
+      description: The Go programming language
+    - slug: http-api
+      description: HTTP API design and serving
+    - slug: onboarding
+      description: Onboarding and orientation documentation for new engineers
+    - slug: reference
+      description: Reference documentation
 docTypes:
     - slug: design-doc
       description: Structured rationale and architecture notes
@@ -54,6 +68,8 @@ docTypes:
       description: Ticket landing page
     - slug: skill
       description: Skill documentation (what it's for and when to use it)
+    - slug: design
+      description: Design and architecture document
 intent:
     - slug: long-term
       description: Likely to persist
