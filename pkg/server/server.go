@@ -368,6 +368,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		Limit:      atoiDefault(q.Get("limit"), 60),
 		Offset:     atoiDefault(q.Get("offset"), 0),
 	}
+	// include_hidden surfaces hidden artifacts, but only for a caller that passes
+	// the write-token check; an anonymous reader's flag is silently ignored so it
+	// can never leak hidden artifacts.
+	if (q.Get("include_hidden") == "true" || q.Get("include_hidden") == "1") && s.hasWriteToken(r) {
+		query.IncludeHidden = true
+	}
 	uv := s.userView(currentUser(r), query.Collection)
 	res := s.index.search(query, uv)
 	// Attach the mounted-cleanly bit for any artifact rendered this run (§6
@@ -570,7 +576,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	// back-to-index nav bar, which is redundant (and covers content) inside a frame.
 	embed := r.URL.Query().Get("embed") == "1"
 
-	artifact, err := s.scanner.FindByName(name)
+	artifact, err := s.findPublicArtifact(name)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -659,7 +665,7 @@ func extraImportsJSON(imports map[string]string) string {
 func (s *Server) handleCompiledJSX(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	artifact, err := s.scanner.FindByName(name)
+	artifact, err := s.findPublicArtifact(name)
 	if err != nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		http.NotFound(w, r)
 		return
@@ -691,7 +697,7 @@ func (s *Server) handleCompiledJSX(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleJSX(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	artifact, err := s.scanner.FindByName(name)
+	artifact, err := s.findPublicArtifact(name)
 	if err != nil || (artifact.Type != "jsx" && artifact.Type != "tsx") {
 		http.NotFound(w, r)
 		return
@@ -716,7 +722,7 @@ func (s *Server) handleJSX(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	artifact, err := s.scanner.FindByName(name)
+	artifact, err := s.findPublicArtifact(name)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -731,6 +737,13 @@ func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 // artifact revalidates to 304 while an edited one (new hash) is refetched.
 func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	// Hidden artifacts are not served publicly, including their thumbnails. This
+	// check precedes the thumbs-disabled short-circuit so a hidden artifact 404s
+	// even when thumbnail rendering is off.
+	if s.index.isHidden(name) {
+		http.NotFound(w, r)
+		return
+	}
 	if s.thumbs == nil {
 		servePlaceholderThumb(w)
 		return
@@ -883,6 +896,13 @@ func (s *Server) backfillThumbnails(ctx context.Context) {
 // availability and warnings, for the detail page.
 func (s *Server) handleArtifactJSON(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	// Hidden artifacts are hidden from the public detail API. An operator with
+	// the write token can still inspect one (e.g. to un-hide it); an anonymous
+	// reader gets a 404 indistinguishable from a missing artifact.
+	if s.index.isHidden(name) && !s.hasWriteToken(r) {
+		writeNotFoundJSON(w, name)
+		return
+	}
 	if !s.writeArtifactView(w, r, name) {
 		writeNotFoundJSON(w, name)
 	}
@@ -1081,7 +1101,7 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 // same enrichment the search results use.
 func (s *Server) handleArtifactPage(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	art, err := s.scanner.FindByName(name)
+	art, err := s.findPublicArtifact(name)
 	if err != nil {
 		http.NotFound(w, r)
 		return

@@ -27,6 +27,7 @@ type SearchDocument struct {
 	Hash          string            `json:"hash,omitempty"`      // content hash; the thumbnail cache key
 	RenderOK      *bool             `json:"render_ok,omitempty"` // nil = not yet rendered; set from thumbnail render status
 	Imports       map[string]string `json:"imports,omitempty"`   // manifest import-map entries (bare specifier -> URL)
+	Hidden        bool              `json:"hidden"`              // manifest hidden flag (operator-only context; never present in public listings)
 }
 
 func buildSearchDocument(a artifacts.Artifact) SearchDocument {
@@ -47,6 +48,7 @@ func buildSearchDocument(a artifacts.Artifact) SearchDocument {
 		SourceUUID:    a.SourceConversationUUID,
 		UpdatedAt:     a.ConversationUpdatedAt,
 		WarningsCount: len(a.Warnings),
+		Hidden:        a.Hidden,
 	}
 }
 

@@ -62,6 +62,19 @@ func bearerToken(r *http.Request) string {
 	return ""
 }
 
+// hasWriteToken reports whether the request presents a valid write token. Unlike
+// authorize (which passes for everyone when no token is configured), this is
+// false in open-writes mode, so the hidden-artifact operator exception never
+// fires there: in dev mode (no token) hidden is enforced for all readers, and
+// include_hidden is ignored. With a token configured, it is true only when the
+// presented bearer token matches.
+func (s *Server) hasWriteToken(r *http.Request) bool {
+	if s.writeToken == "" {
+		return false
+	}
+	return s.authorize(r, actionWrite) == nil
+}
+
 // requireWrite wraps a handler so it runs only when the request is authorized to
 // mutate the corpus. On denial it returns 403 and never calls the handler.
 func (s *Server) requireWrite(h http.HandlerFunc) http.HandlerFunc {
@@ -91,6 +104,30 @@ func writeNotFoundJSON(w http.ResponseWriter, name string) {
 	writeError(w, http.StatusNotFound, fmt.Errorf("artifact not found: %s", name))
 }
 
+// ErrArtifactHidden is returned by findPublicArtifact when the named artifact
+// exists but is marked hidden. Public read routes map it (and a not-found) to a
+// 404 so a hidden artifact is removed from the live site, while the write API
+// (manifest PUT/PATCH, push) bypasses this check via scanner.FindByName so hidden
+// artifacts can still be managed and un-hidden.
+var ErrArtifactHidden = errors.New("artifact is hidden")
+
+// findPublicArtifact resolves name to an artifact and returns ErrArtifactHidden
+// when it is marked hidden, so the public read routes (view/raw/jsx/compiled/
+// artifact page/source) return 404 for hidden artifacts. The write API uses
+// scanner.FindByName directly to keep managing hidden artifacts (notably to
+// un-hide them). The error is non-nil for both not-found and hidden; callers
+// that need to distinguish (none do today) can errors.Is(err, ErrArtifactHidden).
+func (s *Server) findPublicArtifact(name string) (*artifacts.Artifact, error) {
+	art, err := s.scanner.FindByName(name)
+	if err != nil {
+		return nil, err
+	}
+	if art.Hidden {
+		return nil, ErrArtifactHidden
+	}
+	return art, nil
+}
+
 // corpusStatus maps a corpus-write error to an HTTP status: a bad name or type is
 // a client error (400), a collision is 409, anything else is 500.
 func corpusStatus(err error) int {
@@ -108,7 +145,7 @@ func corpusStatus(err error) int {
 // counterpart of /raw kept under the /api prefix for the CLI's `get --source`.
 func (s *Server) handleArtifactSource(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	art, err := s.scanner.FindByName(name)
+	art, err := s.findPublicArtifact(name)
 	if err != nil {
 		writeNotFoundJSON(w, name)
 		return
@@ -139,6 +176,7 @@ type manifestPatch struct {
 	OriginalDate *string                   `json:"original_date"`
 	Links        *[]artifacts.ArtifactLink `json:"links"`
 	Imports      *map[string]string        `json:"imports"`
+	Hidden       *bool                     `json:"hidden"`
 }
 
 // handleManifestPatch merges the present fields of the request into the artifact's
@@ -179,6 +217,9 @@ func (s *Server) handleManifestPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.Imports != nil {
 		m.Imports = *patch.Imports
+	}
+	if patch.Hidden != nil {
+		m.Hidden = *patch.Hidden
 	}
 	s.writeManifestAndRespond(w, r, name, &m)
 }

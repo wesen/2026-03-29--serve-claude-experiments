@@ -449,3 +449,211 @@ func TestManifestPatchRejectsBadImports(t *testing.T) {
 		t.Fatalf("bad imports status = %d, want 400", resp.StatusCode)
 	}
 }
+
+// listTotal decodes the {total, results} list shape enough to assert counts.
+func listTotal(t *testing.T, ts *httptest.Server, path string) int {
+	t.Helper()
+	resp, b := doReq(t, "GET", ts.URL+path, "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("list %s status = %d body=%s", path, resp.StatusCode, b)
+	}
+	var list struct {
+		Total   int              `json:"total"`
+		Results []map[string]any `json:"results"`
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		t.Fatalf("decode list: %v (%s)", err, b)
+	}
+	return list.Total
+}
+
+// doReqAuthRaw is doReq but with an optional bearer token; it returns the full
+// response and body so tests can assert both status and JSON for gated requests.
+func doReqAuthRaw(t *testing.T, method, url, token string, body io.Reader) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, b
+}
+
+// TestHideViaPatchRemovesFromPublicRoutes hides hello via PATCH and asserts every
+// public listing and per-request render route returns 404 / excludes it.
+func TestHideViaPatchRemovesFromPublicRoutes(t *testing.T) {
+	_, ts := newTestServer(t)
+
+	if resp, b := doReq(t, "PATCH", ts.URL+"/api/manifest/hello", "application/json",
+		strings.NewReader(`{"hidden":true}`)); resp.StatusCode != 200 {
+		t.Fatalf("patch hidden status = %d body=%s", resp.StatusCode, b)
+	}
+
+	// Listings exclude it.
+	if got := listTotal(t, ts, "/api/artifacts"); got != 0 {
+		t.Fatalf("list total = %d, want 0 (hello hidden)", got)
+	}
+	_, b := doReq(t, "GET", ts.URL+"/search-index.json", "", nil)
+	if strings.Contains(string(b), "hello") {
+		t.Fatalf("search-index.json includes hidden artifact: %s", b)
+	}
+
+	// Every public render route 404s for the hidden artifact.
+	for _, path := range []string{
+		"/api/artifact/hello",
+		"/view/hello",
+		"/artifact/hello",
+		"/raw/hello",
+		"/api/source/hello",
+		"/thumb/hello",
+	} {
+		resp, _ := doReq(t, "GET", ts.URL+path, "", nil)
+		if resp.StatusCode != 404 {
+			t.Fatalf("%s: hidden artifact status = %d, want 404", path, resp.StatusCode)
+		}
+	}
+}
+
+// TestHideViaPushManifest verifies a push can create an already-hidden artifact.
+func TestHideViaPushManifest(t *testing.T) {
+	_, ts := newTestServer(t)
+
+	body := `{"name":"demos/secret","type":"html","source":"<title>Secret</title>","manifest":{"hidden":true}}`
+	resp, b := doReq(t, "POST", ts.URL+"/api/artifacts", "application/json", strings.NewReader(body))
+	if resp.StatusCode != 201 {
+		t.Fatalf("push hidden status = %d body=%s", resp.StatusCode, b)
+	}
+	if got := listTotal(t, ts, "/api/artifacts"); got != 1 { // only the seeded hello.html
+		t.Fatalf("list total = %d, want 1 (pushed artifact is hidden)", got)
+	}
+	resp, _ = doReq(t, "GET", ts.URL+"/api/artifact/demos/secret", "", nil)
+	if resp.StatusCode != 404 {
+		t.Fatalf("hidden pushed artifact detail status = %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestUnhideViaPatchRevealsArtifact hides then un-hides via the write API.
+func TestUnhideViaPatchRevealsArtifact(t *testing.T) {
+	_, ts := newTestServer(t)
+
+	doReq(t, "PATCH", ts.URL+"/api/manifest/hello", "application/json",
+		strings.NewReader(`{"hidden":true}`))
+	if got := listTotal(t, ts, "/api/artifacts"); got != 0 {
+		t.Fatalf("after hide, list total = %d, want 0", got)
+	}
+	resp, _ := doReq(t, "GET", ts.URL+"/api/artifact/hello", "", nil)
+	if resp.StatusCode != 404 {
+		t.Fatalf("hidden detail status = %d, want 404", resp.StatusCode)
+	}
+
+	resp, b := doReq(t, "PATCH", ts.URL+"/api/manifest/hello", "application/json",
+		strings.NewReader(`{"hidden":false}`))
+	if resp.StatusCode != 200 {
+		t.Fatalf("un-hide patch status = %d body=%s", resp.StatusCode, b)
+	}
+	if got := listTotal(t, ts, "/api/artifacts"); got != 1 {
+		t.Fatalf("after un-hide, list total = %d, want 1", got)
+	}
+	resp, _ = doReq(t, "GET", ts.URL+"/api/artifact/hello", "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("un-hidden detail status = %d, want 200", resp.StatusCode)
+	}
+}
+
+// TestHideViaPatchOnJsxArtifacts covers the jsx/compiled route switches.
+func TestHideViaPatchOnJsxArtifacts(t *testing.T) {
+	_, ts := newTestServer(t)
+
+	src := `export default function HiddenJsx() { return <div>hidden</div>; }`
+	body := `{"name":"demos/hjsx","type":"jsx","source":` + jsonString(src) + `}`
+	if resp, b := doReq(t, "POST", ts.URL+"/api/artifacts", "application/json", strings.NewReader(body)); resp.StatusCode != 201 {
+		t.Fatalf("push jsx = %d %s", resp.StatusCode, b)
+	}
+
+	// Visible: /jsx serves the mounted source.
+	resp, _ := doReq(t, "GET", ts.URL+"/jsx/demos/hjsx", "", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("visible /jsx status = %d, want 200", resp.StatusCode)
+	}
+
+	// Hide it; /jsx now 404s.
+	doReq(t, "PATCH", ts.URL+"/api/manifest/demos/hjsx", "application/json",
+		strings.NewReader(`{"hidden":true}`))
+	resp, _ = doReq(t, "GET", ts.URL+"/jsx/demos/hjsx", "", nil)
+	if resp.StatusCode != 404 {
+		t.Fatalf("hidden /jsx status = %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestIncludeHiddenRequiresWriteToken asserts include_hidden and the detail
+// route's token exception are gated by the write token.
+func TestIncludeHiddenRequiresWriteToken(t *testing.T) {
+	ts := newTokenServer(t, "s3cret")
+
+	// Hide hello with the token.
+	if code := doReqAuth(t, "PATCH", ts.URL+"/api/manifest/hello", "s3cret", `{"hidden":true}`); code != 200 {
+		t.Fatalf("hide with token = %d, want 200", code)
+	}
+
+	// Anonymous listing never sees the hidden artifact, even with include_hidden.
+	if got := listTotal(t, ts, "/api/artifacts"); got != 0 {
+		t.Fatalf("anon list total = %d, want 0", got)
+	}
+	if got := listTotal(t, ts, "/api/artifacts?include_hidden=true"); got != 0 {
+		t.Fatalf("anon list with include_hidden = %d, want 0 (flag ignored without token)", got)
+	}
+
+	// Authenticated listing with include_hidden sees it.
+	resp, b := doReqAuthRaw(t, "GET", ts.URL+"/api/artifacts?include_hidden=true", "s3cret", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("auth list status = %d", resp.StatusCode)
+	}
+	var list struct {
+		Total   int              `json:"total"`
+		Results []map[string]any `json:"results"`
+	}
+	if err := json.Unmarshal(b, &list); err != nil {
+		t.Fatalf("decode auth list: %v (%s)", err, b)
+	}
+	if list.Total != 1 {
+		t.Fatalf("auth list with include_hidden total = %d, want 1", list.Total)
+	}
+	if list.Results[0]["hidden"] != true {
+		t.Fatalf("auth list result hidden = %v, want true", list.Results[0]["hidden"])
+	}
+
+	// Anonymous detail 404s; authenticated detail returns the hidden artifact.
+	resp, _ = doReqAuthRaw(t, "GET", ts.URL+"/api/artifact/hello", "", nil)
+	if resp.StatusCode != 404 {
+		t.Fatalf("anon hidden detail = %d, want 404", resp.StatusCode)
+	}
+	resp, b = doReqAuthRaw(t, "GET", ts.URL+"/api/artifact/hello", "s3cret", nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("auth hidden detail = %d, want 200", resp.StatusCode)
+	}
+	var wrap struct {
+		Artifact struct {
+			Hidden bool `json:"hidden"`
+		} `json:"artifact"`
+	}
+	if err := json.Unmarshal(b, &wrap); err != nil {
+		t.Fatalf("decode auth detail: %v (%s)", err, b)
+	}
+	if !wrap.Artifact.Hidden {
+		t.Fatalf("auth detail hidden = false, want true (body=%s)", b)
+	}
+
+	// Un-hide with the token and confirm the anonymous listing recovers.
+	doReqAuth(t, "PATCH", ts.URL+"/api/manifest/hello", "s3cret", `{"hidden":false}`)
+	if got := listTotal(t, ts, "/api/artifacts"); got != 1 {
+		t.Fatalf("after un-hide, anon list total = %d, want 1", got)
+	}
+}
