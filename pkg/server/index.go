@@ -107,15 +107,36 @@ func (ix *searchIndex) hashByName(name string) (string, bool) {
 }
 
 // artifacts returns a snapshot of the indexed artifacts (for the index page and
-// the legacy /search-index.json), avoiding a per-request rescan.
+// the legacy /search-index.json), avoiding a per-request rescan. Hidden
+// artifacts are excluded: the index page, search-index, and thumbnail backfill
+// never surface them. Callers that need hidden artifacts use search with
+// IncludeHidden (gated by the write token at the handler).
 func (ix *searchIndex) artifactList() []artifacts.Artifact {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
-	out := make([]artifacts.Artifact, len(ix.entries))
-	for i, e := range ix.entries {
-		out[i] = e.art
+	out := make([]artifacts.Artifact, 0, len(ix.entries))
+	for _, e := range ix.entries {
+		if e.art.Hidden {
+			continue
+		}
+		out = append(out, e.art)
 	}
 	return out
+}
+
+// isHidden reports whether the named artifact is present in the index and marked
+// hidden. It lets the hot read paths (thumbnails, the artifact detail API) gate
+// hidden artifacts without a full rescan. A name not in the index returns false
+// (the caller then resolves not-found via FindByName).
+func (ix *searchIndex) isHidden(name string) bool {
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	for _, e := range ix.entries {
+		if e.art.Name == name {
+			return e.art.Hidden
+		}
+	}
+	return false
 }
 
 type searchQuery struct {
@@ -133,6 +154,10 @@ type searchQuery struct {
 	Sort       string
 	Limit      int
 	Offset     int
+	// IncludeHidden reports hidden artifacts too. Honored only for callers that
+	// have passed the write-token check (the public list/search never sets it),
+	// so an operator can discover hidden artifacts while anonymous readers cannot.
+	IncludeHidden bool
 }
 
 // userView carries the acting user's per-request organization state so the shared,
@@ -175,6 +200,13 @@ func (e indexEntry) mergedTags(uv userView) []string {
 
 func (e indexEntry) matches(q searchQuery, uv userView, skip string) bool {
 	a := e.art
+	// Hidden artifacts are excluded from every public listing, search, and
+	// facet count. Only an operator query that set IncludeHidden (after passing
+	// the write-token check) sees them. `skip` is never "hidden", so this also
+	// drops hidden artifacts from all facet counts, not just the result set.
+	if a.Hidden && !q.IncludeHidden {
+		return false
+	}
 	if skip != "type" && q.Type != "" && a.Type != q.Type {
 		return false
 	}

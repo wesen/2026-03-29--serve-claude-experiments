@@ -122,3 +122,66 @@ func TestSearchMergesUserTags(t *testing.T) {
 		t.Fatalf("merged tags missing user tag: %v", r.Results[0].Tags)
 	}
 }
+
+func mkHiddenEntry(e indexEntry) indexEntry {
+	e.art.Hidden = true
+	return e
+}
+
+func TestHiddenExcludedFromListAndSearch(t *testing.T) {
+	ix := &searchIndex{entries: []indexEntry{
+		mkEntry("alpha", "jsx", "P1", "opus", []string{"chart"}, []string{"recharts"}, 0, "alpha chart"),
+		mkHiddenEntry(mkEntry("secret", "html", "", "sonnet", []string{"chart"}, nil, 0, "secret chart")),
+	}}
+
+	// artifactList excludes hidden.
+	names := map[string]bool{}
+	for _, a := range ix.artifactList() {
+		names[a.Name] = true
+	}
+	if names["secret"] {
+		t.Fatalf("artifactList included hidden artifact")
+	}
+	if !names["alpha"] {
+		t.Fatalf("artifactList dropped visible artifact")
+	}
+
+	// Default search excludes hidden from results and facets, even when the
+	// query would otherwise match (same tag "chart").
+	r := ix.search(searchQuery{Tags: []string{"chart"}}, userView{})
+	if r.Total != 1 || r.Results[0].Name != "alpha" {
+		t.Fatalf("search included hidden: %+v", r)
+	}
+	if r.Facets["type"]["html"] != 0 {
+		t.Fatalf("hidden artifact leaked into type facet: %v", r.Facets["type"])
+	}
+	if r.Facets["tag"]["chart"] != 1 {
+		t.Fatalf("hidden artifact leaked into tag facet: %v", r.Facets["tag"])
+	}
+
+	// IncludeHidden surfaces hidden artifacts for an operator query.
+	r = ix.search(searchQuery{Tags: []string{"chart"}, IncludeHidden: true}, userView{})
+	if r.Total != 2 {
+		t.Fatalf("IncludeHidden should show both, got %d", r.Total)
+	}
+}
+
+func TestIsHiddenAndHashByName(t *testing.T) {
+	ix := &searchIndex{entries: []indexEntry{
+		mkEntry("alpha", "jsx", "P1", "opus", nil, nil, 0, "alpha"),
+		mkHiddenEntry(mkEntry("secret", "html", "", "sonnet", nil, nil, 0, "secret")),
+	}}
+	if !ix.isHidden("secret") {
+		t.Fatalf("isHidden(secret) = false, want true")
+	}
+	if ix.isHidden("alpha") {
+		t.Fatalf("isHidden(alpha) = true, want false")
+	}
+	if ix.isHidden("absent") {
+		t.Fatalf("isHidden(absent) = true, want false")
+	}
+	// hashByName still resolves a hidden artifact (thumbnail management needs it).
+	if _, ok := ix.hashByName("secret"); !ok {
+		t.Fatalf("hashByName(secret) missing; hidden artifacts must stay indexed for thumb management")
+	}
+}
