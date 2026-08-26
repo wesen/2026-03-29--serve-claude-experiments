@@ -103,3 +103,205 @@ bearing decision that makes un-hide possible later.
 - Manifest JSON shape now includes `"hidden": true|false` (omitted when false by
   Go's `omitempty`-free default — actually plain `bool` always serializes; not
   marked `omitempty`, so it emits `"hidden": false`. That is fine and explicit).
+
+## Step 2: Index — keep all entries, filter hidden in public methods
+
+Make the in-memory index the single place that decides what the public sees.
+Keep hidden artifacts in `ix.entries` (so `hashByName` and a new `isHidden`
+lookup work without a rescan) and filter them out of the public-facing methods.
+This is the second half of the split decided in Step 1: the scan returns
+hidden artifacts; the index hides them from listings/search.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Continue implementing Option C: the index layer.
+
+**Inferred user intent:** Same as Step 1.
+
+**Commit (code):** 8b90570 — "feat(index): exclude hidden artifacts from public listing/search, add isHidden + IncludeHidden"
+
+### What I did
+- `pkg/server/index.go`: `artifactList()` now skips `e.art.Hidden` (used by the
+  index page, `search-index.json`, and thumbnail backfill). Added `isHidden(name)`
+  that scans `ix.entries` for the name and returns its `Hidden` flag. Added
+  `searchQuery.IncludeHidden bool`. `matches()` returns false for a hidden entry
+  unless `q.IncludeHidden` is set — this drops hidden artifacts from both the
+  result set and every facet count (no facet uses `skip == "hidden"`).
+- `pkg/server/index_test.go`: `TestHiddenExcludedFromListAndSearch` (list excludes
+  hidden; default search excludes from results + facets; `IncludeHidden`
+  surfaces them) and `TestIsHiddenAndHashByName` (`isHidden` true/false/absent;
+  `hashByName` still resolves a hidden artifact for thumbnail management).
+- `gofmt`, `go build`, `go test ./pkg/server/` green (existing tests unaffected —
+  none of their artifacts are hidden).
+
+### Why
+- Keeping hidden entries in the index (vs. dropping them) is what lets the hot
+  `handleThumb` path detect hidden via `isHidden` without a full rescan; dropping
+  them would force a rescan per thumbnail request. Recorded as DR-1.
+- Filtering in `matches()` with a single `skip`-independent clause removes hidden
+  artifacts from facets too, so a hidden artifact never inflates any facet count.
+
+### What worked
+- The existing `mkEntry`/`testIndex` test scaffolding made the new index tests
+  one-liners; `TestSearchTextAndFilters` still green confirmed no facet regression.
+
+### What didn't work
+- Nothing in this step.
+
+### What I learned
+- `artifactList()` is the choke point for three callers (index page,
+  search-index, backfill), so filtering there covers all three at once; no need to
+  touch each caller.
+
+### What was tricky to build
+- The choice to keep hidden entries in `ix.entries` while filtering them out of
+  `artifactList`/`search` is a deliberate duality (store-all, serve-filtered).
+  The sharp edge is `hashByName`, which intentionally still returns a hash for a
+  hidden artifact: the thumbnail handlers need it to manage (rerender) a hidden
+  artifact's thumb, even though `handleThumb` 404s before serving it publicly.
+
+### What warrants a second pair of eyes
+- That `matches()`'s hidden clause is placed before all other filters and uses
+  `&& !q.IncludeHidden` (not `||`), so a hidden artifact with `IncludeHidden`
+  still passes the *other* filters normally (it is not unconditionally included).
+- That no facet counter accidentally bypasses `matches()`.
+
+### What should be done in the future
+- N/A for this step.
+
+### Code review instructions
+- `pkg/server/index.go`: `artifactList`, `isHidden`, `matches` (hidden clause),
+  `searchQuery.IncludeHidden`.
+- `go test ./pkg/server/ -run 'TestHidden|TestIsHidden'`.
+
+## Step 3+4: API + routes + tests — hide/un-hide through the write API
+
+Wire the flag to the HTTP surface: a `findPublicArtifact` helper that 404s
+hidden artifacts on the public render routes, a `manifestPatch.Hidden` field
+for `PATCH /api/manifest/{name}`, an operator-only `include_hidden` list flag
+and detail-route exception gated by a presented write token, and a full test
+pass covering hide (PATCH + push), 404 on every render route, un-hide, and
+token gating.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Implement the API and route changes (Step 3) and
+the tests (Step 4) together, since the route switches are only meaningful once
+observable through the API.
+
+**Inferred user intent:** Same as Step 1.
+
+**Commit (code):** 3c4c0e8 — "feat(api): hide/un-hide artifacts via manifest hidden flag through the write API"
+
+### What I did
+- `pkg/server/artifactapi.go`: added `ErrArtifactHidden` and `findPublicArtifact`
+  (resolves via `scanner.FindByName`, returns `ErrArtifactHidden` when hidden).
+  Switched `handleArtifactSource` to it. Added `Hidden *bool` to `manifestPatch`
+  and the merge in `handleManifestPatch`. Added `hasWriteToken(r)` (true only when
+  a token is configured AND the presented bearer matches — false in open-writes
+  dev mode).
+- `pkg/server/server.go`: switched `handleView`, `handleRaw`, `handleJSX`,
+  `handleCompiledJSX`, `handleArtifactPage` from `scanner.FindByName` to
+  `findPublicArtifact`. `handleThumb` checks `s.index.isHidden(name)` first (before
+  the thumbs-disabled short-circuit). `handleArtifactJSON` 404s on hidden unless
+  `hasWriteToken`. `handleSearch` honors `include_hidden` only when `hasWriteToken`.
+- `pkg/server/search.go`: `SearchDocument` gains `Hidden bool json:"hidden"`;
+  `buildSearchDocument` sets it from `a.Hidden`.
+- `pkg/server/artifactapi_test.go`: `TestHideViaPatchRemovesFromPublicRoutes`
+  (PATCH hidden -> list total 0, search-index excludes, /api/artifact /view
+  /artifact /raw /api/source /thumb all 404), `TestHideViaPushManifest` (push with
+  manifest.hidden:true is created but hidden), `TestUnhideViaPatchRevealsArtifact`,
+  `TestHideViaPatchOnJsxArtifacts` (visible /jsx 200, hidden /jsx 404),
+  `TestIncludeHiddenRequiresWriteToken` (anon list/detail never leak hidden even
+  with include_hidden; authed list with include_hidden shows hidden:true; authed
+  detail returns hidden:true; un-hide recovers the anon listing).
+- `gofmt`, `go build`, `go vet`, `go test ./...` all green.
+
+### Why
+- The split between `findPublicArtifact` (render routes) and `scanner.FindByName`
+  (write API) is the whole mechanism: the write API must still locate a hidden
+  artifact to un-hide it, so it bypasses the gate; the public render routes gate.
+  Recorded as DR-2.
+- `hasWriteToken` exists because `authorize` returns nil for everyone in
+  open-writes mode, which would have made the operator exception fire for all
+  readers in dev/no-token mode (leaking hidden artifacts). `hasWriteToken` is
+  false when no token is configured, so hidden is uniformly enforced in dev —
+  the safer default. Recorded as DR-3.
+
+### What worked
+- The token-gated test (`TestIncludeHiddenRequiresWriteToken`) passed first run
+  and served as the reference implementation; the no-token tests then exposed
+  the `authorize` vs `hasWriteToken` distinction.
+
+### What didn't work
+- First attempt gated `handleArtifactJSON` and `include_hidden` on
+  `s.authorize(r, actionWrite) != nil` / `== nil`. In `newTestServer` (no token,
+  open writes) `authorize` returns nil for everyone, so the gate never fired and
+  `/api/artifact/hello` returned 200 for a hidden artifact. Three tests failed:
+  `TestHideViaPatchRemovesFromPublicRoutes`, `TestHideViaPushManifest`,
+  `TestUnhideViaPatchRevealsArtifact` (all `status = 200, want 404`). Fixed by
+  introducing `hasWriteToken` (false in open-writes mode) and gating on it.
+- An earlier `edit` call put `handleArtifactJSON`/`handleSearch` edits in
+  `artifactapi.go` instead of `server.go` (those handlers live in server.go);
+  the tool rejected the whole atomic edit. Split into two calls by file.
+- `TestHideViaPatchOnJsxArtifacts` had an unused `b` from `doReq` (only status
+  checked) → `declared and not used`; changed to `resp, _ :=`.
+
+### What I learned
+- `authorize` is an *access* check ("may this request write"), not an
+  *identity* check ("is this the operator"). In open-writes mode it cannot tell
+  operator from anonymous, so any operator-only read exception must use a
+  stricter `hasWriteToken`-style check, not `authorize`.
+- `handleThumb` must check `isHidden` before the `thumbs == nil` short-circuit,
+  otherwise hidden artifacts serve a placeholder thumb (200) when thumbnails
+  are disabled — exactly the test config.
+
+### What was tricky to build
+- The operator-exception semantics across the two modes (token vs open-writes).
+  The wrong framing ("authorized reader may see hidden") broke dev mode; the
+  right framing ("a presented matching token may see hidden; otherwise hidden is
+  enforced") is mode-independent. `hasWriteToken` encodes it in one place used
+  by both the detail route and `include_hidden`.
+- Keeping `writeArtifactView` itself ungated: it is shared by the manifest
+  PUT/PATCH and push handlers to return the just-written artifact's view, which
+  must include hidden ones (the operator just hid one and wants the confirmation).
+  The gate lives in `handleArtifactJSON` (the public GET), not in
+  `writeArtifactView`.
+
+### What warrants a second pair of eyes
+- That the write routes (`handleManifestPut`, `handleManifestPatch`,
+  `handleArtifactPush`, `handleThumbSave`, `handleThumbRerender`) still use
+  `scanner.FindByName` / `thumbHash` directly and are NOT gated on hidden — so a
+  hidden artifact remains fully manageable (un-hide, rerender thumb) through the
+  token API. Confirm none of them accidentally switched to `findPublicArtifact`.
+- That `handleTranscript`/`handleHighlight`/`handleSession` were intentionally
+  left ungated (conversation-level, shared by visible siblings).
+- That `SearchDocument.Hidden` never leaks: public listings use `artifactList()`
+  (filters hidden) and the detail route gates on `hasWriteToken`.
+
+### What should be done in the future
+- Consider a CLI verb (`serve-artifacts hide <name>` / `unhide <name>`) wrapping
+  the PATCH for operator convenience — out of scope here.
+- Consider surfacing a hidden badge/count in an operator-only view — out of scope.
+
+### Code review instructions
+- `pkg/server/artifactapi.go`: `ErrArtifactHidden`, `findPublicArtifact`,
+  `hasWriteToken`, `manifestPatch.Hidden`, `handleManifestPatch` merge,
+  `handleArtifactSource`.
+- `pkg/server/server.go`: the five `findPublicArtifact` switches,
+  `handleThumb`/`handleArtifactJSON`/`handleSearch` gating.
+- `pkg/server/search.go`: `SearchDocument.Hidden`.
+- Validate: `go test ./...` (esp. `TestHide*`, `TestUnhide*`,
+  `TestIncludeHiddenRequiresWriteToken`).
+
+### Technical details
+- Operator hide: `PATCH /api/artifacts/{name}` is wrong — the manifest route is
+  `PATCH /api/manifest/{name}` with `Authorization: Bearer <token>` and body
+  `{"hidden":true}`. Un-hide: `{"hidden":false}`.
+- Operator list hidden: `GET /api/artifacts?include_hidden=true` with the token.
+- Operator inspect one: `GET /api/artifact/{name}` with the token (returns
+  `artifact.hidden: true`).
