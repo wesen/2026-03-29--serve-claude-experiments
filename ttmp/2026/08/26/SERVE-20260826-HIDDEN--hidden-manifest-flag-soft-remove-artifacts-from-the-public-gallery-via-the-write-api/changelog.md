@@ -34,3 +34,22 @@ Step 3+4: findPublicArtifact + render-route 404s; manifestPatch.Hidden; hasWrite
 - /home/manuel/code/wesen/2026-03-29--serve-claude-experiments/pkg/server/search.go — SearchDocument.Hidden
 - /home/manuel/code/wesen/2026-03-29--serve-claude-experiments/pkg/server/server.go — render routes switch to findPublicArtifact; handleThumb/handleArtifactJSON/handleSearch gating
 
+
+## 2026-08-26
+
+Step 5: full go test ./... green (deploy gate)
+
+
+## 2026-08-26
+
+Step 6: pushed main -> CI built+pushed sha-f516dd5 -> GitOps PR #320 merged (74bc2fc) -> Argo synced -> pod rolled out on sha-f516dd5
+
+### Related Files
+
+- /home/manuel/code/wesen/2026-03-27--hetzner-k3s/gitops/kustomize/artifacts/deployment.yaml — image bumped sha-dcd33fe -> sha-f516dd5 via GitOps PR #320
+
+
+## 2026-08-26
+
+Step 7: hid live foo-schedule via PATCH hidden:true with write token; verified URL 404, absent from public list, include_hidden token-gated, recoverable; gallery total 568 -> 567
+

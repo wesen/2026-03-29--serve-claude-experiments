@@ -305,3 +305,199 @@ observable through the API.
 - Operator list hidden: `GET /api/artifacts?include_hidden=true` with the token.
 - Operator inspect one: `GET /api/artifact/{name}` with the token (returns
   `artifact.hidden: true`).
+
+## Step 5: Full test suite green
+
+Before any deploy, confirm the whole module builds, vets, and tests clean so
+the CI `test_command: go test ./...` will pass and the image will publish.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Run the full suite as the deploy gate.
+
+**Inferred user intent:** Same as Step 1.
+
+**Commit (code):** none (verification only); the green run preceded commit 3c4c0e8.
+
+### What I did
+- `go build ./...`, `go vet ./...`, `go test ./...` — all green.
+  `pkg/artifacts`, `pkg/jsx`, `pkg/server`, `pkg/userdata` pass; the new
+  `TestHide*`/`TestUnhide*`/`TestIncludeHiddenRequiresWriteToken` pass.
+
+### Why
+- The publish workflow runs `go test ./...` before pushing the image; a red test
+  would block the publish and the GitOps PR, so this is the gate that matters.
+
+### What worked / didn't work / learned / tricky / second pair of eyes / future
+- Nothing failed; N/A for the rest.
+
+### Code review instructions
+- `go test ./...` locally reproduces.
+
+## Step 6: Build, publish, and roll out the new image
+
+Push the commits to `main` so the `publish-image` workflow builds the
+`sha-<7>` image, pushes it to GHCR, and opens the GitOps PR that bumps
+`deployment.yaml`. Merge that PR; Argo auto-syncs and Recreates the pod.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Deploy the feature via the standard CI -> GHCR ->
+GitOps-PR -> Argo path.
+
+**Inferred user intent:** Get the hidden flag running in production so the
+operator can hide `foo-schedule` (and any other artifact) with just the token.
+
+**Commits (deploy):** pushed `dcd33fe..f516dd5` to `origin/main`; GitOps PR #320
+merged as `74bc2fc` in `wesen/2026-03-27--hetzner-k3s`.
+
+### What I did
+- `git push origin main` (5 commits). Triggered `publish-image` run 33021109598;
+  `gh run watch` -> success: tests passed, image built+pushed, GitOps PR opened.
+- Verified the new tag: `docker manifest inspect
+  ghcr.io/wesen/2026-03-29--serve-claude-experiments:sha-f516dd5` (multi-arch
+  amd64 present). Tag = `sha-f516dd5` (the CI tags with the pushed commit SHA).
+- GitOps PR #320 diff: exactly one line, `image: sha-dcd33fe` -> `sha-f516dd5` in
+  `gitops/kustomize/artifacts/deployment.yaml`. `gh pr merge 320 --squash
+  --delete-branch`.
+- Via the Tailscale kubeconfig (public 6443 is blocked): forced an Argo hard
+  refresh (`kubectl -n argocd annotate application artifacts
+  argocd.argoproj.io/refresh=hard`). Argo synced revision `74bc2fc` and set the
+  Deployment image to `sha-f516dd5`. `kubectl -n artifacts rollout status
+  deployment/serve-artifacts` -> "successfully rolled out"; new pod
+  `serve-artifacts-65dc87b77f-p45bx` Running on `sha-f516dd5`.
+- Confirmed new code live: `GET /api/artifacts` now serializes `hidden=false` on
+  each result (a `SearchDocument` field the old image did not have).
+
+### Why
+- Pushing to `main` is the documented build path; the GitOps PR is the reviewable
+  gate before the live rollout; Argo `automated.prune+selfHeal` applies it. No
+  manual `kubectl apply` or image build was needed — the pipeline owns both.
+- The rollout is low-risk: `hidden` defaults false, so no existing artifact changes
+  behavior until an operator explicitly hides one. The Recreate strategy gives a
+  few seconds of downtime as the single RWO pod restarts.
+
+### What worked
+- CI passed `go test ./...` first try (mirroring the local Step 5 run).
+- Argo picked up the new revision within ~10s of the hard refresh.
+
+### What didn't work
+- Nothing blocking. (Without the forced refresh, Argo would have synced on its
+  next git poll, ~3 min; the refresh just sped it up.)
+
+### What I learned
+- The image tag is `sha-` + the 7-char commit SHA of the push that triggered the
+  build (`f516dd5`), not the merge commit. The GitOps PR body states the full
+  source commit for traceability.
+- `SearchDocument.Hidden` serializing as `hidden=false` on the public list is a
+  convenient live proof-of-deploy: the old binary's JSON had no such field.
+
+### What was tricky to build
+- Distinguishing "image built and PR opened" (safe, reversible) from "PR merged
+  -> live rollout" (the production-impacting step). I built and opened the PR, then
+  merged only after confirming the manifest inspect and the one-line diff. The
+  unrelated open automation PRs in the same repo (#316–#319, #304, …) were left
+  untouched.
+
+### What warrants a second pair of eyes
+- That ONLY PR #320 was merged (not the other open automation PRs).
+- That the deployment uses `Recreate` (RWO PVC) so the rollout is not zero-downtime;
+  the gallery was briefly unavailable while the single pod restarted.
+
+### What should be done in the future
+- Consider switching the artifacts app to a multi-replica / ReadWriteMany setup
+  if zero-downtime rollouts matter; out of scope here.
+
+### Code review instructions
+- `gh run view 33021109598` (serve-claude-experiments); `gh pr view 320`
+  (hetzner-k3s); `kubectl -n artifacts describe deployment serve-artifacts`.
+
+### Technical details
+- Old image: `sha-dcd33fe`; new image: `sha-f516dd5`.
+- Argo app: `argocd/artifacts`, project `demo-apps`, `automated.prune+selfHeal`.
+
+## Step 7: Hide foo-schedule on the live site and verify
+
+Use the just-deployed API to hide the artifact the user originally asked about,
+then verify every public surface drops it while the token-bearing operator can
+still see and recover it.
+
+### Prompt Context
+
+**User prompt (verbatim):** (see Step 1)
+
+**Assistant interpretation:** Apply the feature to the actual target artifact and
+prove the original "remove/hide this URL" goal is met.
+
+**Inferred user intent:** The specific live URL
+`https://artifacts.yolo.scapegoat.dev/artifact/49c42982-1e48-43bc-ba8d-39a42a107a54/artifacts/foo-schedule`
+should stop serving, and the artifact should leave the public gallery —
+reversibly, via the token.
+
+**Commit (code):** none (operator action against the live API; no code change).
+
+### What I did
+- Retrieved the write token from the `serve-artifacts-runtime` k8s secret (key
+  `write-token`, 64 chars) via the Tailscale kubeconfig — the operator path; the
+  token was not printed.
+- `PATCH /api/manifest/49c42982-.../artifacts/foo-schedule` with
+  `Authorization: Bearer <token>` and body `{"hidden":true}` -> 200, response
+  `artifact.hidden: true`. This wrote `foo-schedule.manifest.json` with
+  `hidden:true` on the corpus PVC and rebuilt the index before responding.
+- Verified on the live site:
+  1. Target URL (anon) -> **404**.
+  2. `/view`, `/raw`, `/api/source`, `/thumb` for the artifact -> **404**.
+  3. Public `GET /api/artifacts?limit=5000` -> `foo-schedule` **absent**.
+  4. `?include_hidden=true` **without** token -> still absent (flag ignored).
+  5. `?include_hidden=true` **with** token -> present, `hidden=true`.
+  6. `GET /api/artifact/{name}` **with** token -> 200, `hidden:true`.
+  7. Gallery total dropped **568 -> 567** (exactly one artifact hidden).
+
+### Why
+- This is the payoff of the whole ticket: the operator hid the artifact with one
+  authenticated API call, no `kubectl exec rm`, no image rebuild, and can reverse
+  it with `{"hidden":false}`.
+
+### What worked
+- All six live assertions matched the unit-test expectations, end to end on
+  production, first try.
+
+### What didn't work
+- Nothing.
+
+### What I learned
+- Hiding via PATCH takes effect immediately for the responding request and for
+  any subsequent anonymous request, because the PATCH handler rebuilds the
+  index before responding and the render routes re-scan on each request. No pod
+  restart is needed to hide/un-hide.
+- The hidden flag is persisted in the manifest, so daily S3 backups now carry it;
+  a restore preserves the hidden state.
+
+### What was tricky to build
+- None operationally; the design's split (write API ungated, public routes
+  gated) meant the hide and the recover path both worked without special-casing.
+
+### What warrants a second pair of eyes
+- That the write token was read from the k8s secret and used, and not logged. (It
+  was kept in a shell variable and never echoed.)
+- That `foo-schedule` is the only artifact hidden (total 567), so no other content
+  was accidentally affected.
+
+### What should be done in the future
+- To un-hide: `PATCH /api/manifest/{name}` with the token and `{"hidden":false}`.
+- To list all hidden artifacts: `GET /api/artifacts?include_hidden=true` with the
+  token.
+- A CLI verb (`serve-artifacts hide/unhide`) would make this one command; out of
+  scope here.
+
+### Code review instructions
+- Re-run the six `curl` checks above against `https://artifacts.yolo.scapegoat.dev`.
+
+### Technical details
+- Recover command:
+  `curl -X PATCH https://artifacts.yolo.scapegoat.dev/api/manifest/49c42982-1e48-43bc-ba8d-39a42a107a54/artifacts/foo-schedule -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"hidden":false}'`
+- Gallery total: 568 -> 567.
