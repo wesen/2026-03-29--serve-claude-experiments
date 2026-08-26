@@ -28,6 +28,12 @@ type ArtifactManifest struct {
 	// paths the server serves. This lets an artifact pull in a third-party
 	// dependency without editing the shared host template.
 	Imports map[string]string `json:"imports"`
+	// Hidden removes the artifact from the public site: it is excluded from the
+	// index, search, search-index, and every per-request render route (which
+	// return 404), while remaining manageable through the write API (manifest
+	// PUT/PATCH, push) so it can be un-hidden. Default false keeps every
+	// existing manifest visible with no migration.
+	Hidden bool `json:"hidden"`
 }
 
 func isManifestFile(name string) bool {
@@ -135,4 +141,5 @@ func applyManifest(a *Artifact, m *ArtifactManifest) {
 			a.Imports[k] = v
 		}
 	}
+	a.Hidden = m.Hidden
 }

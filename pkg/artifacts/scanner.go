@@ -27,6 +27,7 @@ type Artifact struct {
 	ManifestPath  string            // absolute path to manifest, if present
 	HasManifest   bool              // whether a companion manifest file was found
 	ManifestError string            // validation or parse error for the manifest, if any
+	Hidden        bool              // manifest hidden flag: excluded from public serving
 
 	// Provenance, ingested from a conversation export's meta.json when the
 	// artifact lives at "<conversation-uuid>/artifacts/<file>". Empty otherwise.

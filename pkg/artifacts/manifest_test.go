@@ -175,3 +175,72 @@ func TestManifestImportsRejectsBadEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestManifestHiddenRoundTrips(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "demo.manifest.json")
+
+	// hidden:true round-trips through WriteManifest -> LoadManifest.
+	if err := WriteManifest(path, &ArtifactManifest{Title: "Hidden One", Hidden: true}); err != nil {
+		t.Fatalf("WriteManifest: %v", err)
+	}
+	m, err := LoadManifest(path)
+	if err != nil {
+		t.Fatalf("LoadManifest: %v", err)
+	}
+	if !m.Hidden {
+		t.Fatalf("expected hidden=true, got false")
+	}
+
+	// hidden is omitted from JSON when false (default), so old manifests that
+	// never set it stay valid and visible.
+	dir2 := t.TempDir()
+	path2 := filepath.Join(dir2, "demo.manifest.json")
+	writeTestFile(t, path2, `{"title":"Visible One"}`)
+	m2, err := loadManifest(path2)
+	if err != nil {
+		t.Fatalf("loadManifest without hidden: %v", err)
+	}
+	if m2.Hidden {
+		t.Fatalf("expected hidden=false by default, got true")
+	}
+}
+
+func TestScannerAppliesHiddenFlag(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "visible.html"), `<!DOCTYPE html><title>Visible</title><body>v</body>`)
+	writeTestFile(t, filepath.Join(dir, "visible.manifest.json"), `{"title":"Visible"}`)
+	writeTestFile(t, filepath.Join(dir, "secret.html"), `<!DOCTYPE html><title>Secret</title><body>s</body>`)
+	writeTestFile(t, filepath.Join(dir, "secret.manifest.json"), `{"title":"Secret","hidden":true}`)
+
+	arts, err := NewScanner(dir).Scan()
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(arts) != 2 {
+		t.Fatalf("expected 2 artifacts, got %d", len(arts))
+	}
+	byName := map[string]Artifact{}
+	for _, a := range arts {
+		byName[a.Name] = a
+	}
+	if byName["visible"].Hidden {
+		t.Fatalf("visible artifact should not be hidden")
+	}
+	if !byName["secret"].Hidden {
+		t.Fatalf("secret artifact should be hidden")
+	}
+	// Scan returns hidden artifacts too: the write API must be able to find them
+	// to un-hide them. FindByName mirrors that.
+	art, err := NewScanner(dir).FindByName("secret")
+	if err != nil {
+		t.Fatalf("FindByName(secret): %v", err)
+	}
+	if !art.Hidden {
+		t.Fatalf("FindByName(secret).Hidden = false, want true")
+	}
+}
