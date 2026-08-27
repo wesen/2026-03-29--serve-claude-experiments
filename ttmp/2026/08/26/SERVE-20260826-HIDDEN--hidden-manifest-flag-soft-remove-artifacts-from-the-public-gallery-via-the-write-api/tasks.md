@@ -9,3 +9,4 @@
 - [x] 5. `go test ./...` green
 - [x] 6. Build image, bump tag in hetzner-k3s `gitops/kustomize/artifacts/deployment.yaml`, Argo auto-sync
 - [x] 7. Smoke against live `https://artifacts.yolo.scapegoat.dev` for `foo-schedule`
+- [x] hide/unhide CLI verbs + operator runbook help page <!-- t:05mq -->

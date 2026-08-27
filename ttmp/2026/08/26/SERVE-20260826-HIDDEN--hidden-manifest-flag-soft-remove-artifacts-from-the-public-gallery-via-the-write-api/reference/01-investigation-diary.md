@@ -501,3 +501,126 @@ reversibly, via the token.
 - Recover command:
   `curl -X PATCH https://artifacts.yolo.scapegoat.dev/api/manifest/49c42982-1e48-43bc-ba8d-39a42a107a54/artifacts/foo-schedule -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"hidden":false}'`
 - Gallery total: 568 -> 567.
+
+## Step 8: `hide`/`unhide` CLI verbs + operator runbook help page
+
+The report's near-term next step was an operator convenience: a CLI verb for
+hiding, so the operator does not have to construct the `curl` PATCH by hand, and
+an operator runbook in the repo's help pages. This step delivers both.
+
+### Prompt Context
+
+**User prompt (verbatim):** "yes"
+
+**Assistant interpretation:** Proceed with the near-term next steps I proposed at
+the end of the vault report: add `hide`/`unhide` CLI verbs and document the
+operator runbook (hide, list-hidden, un-hide) in the repo's help pages.
+
+**Inferred user intent:** Make the hidden-flag feature operable from the CLI with
+one command each way and a discoverable runbook, not just raw `curl`.
+
+**Commit (code):** (this step) — `feat(cli): hide/unhide verbs` + `docs: hiding-artifacts runbook`.
+
+### What I did
+- `cmd/serve-artifacts/cmds/artifact.go`: added `ArtifactHideCommand`, a
+  `WriterCommand` that sends `PATCH /api/manifest/{name}` with
+  `{"hidden":<bool>}`. `NewArtifactHideCommand()` (hidden=true) and
+  `NewArtifactUnhideCommand()` (hidden=false) share one constructor
+  `newArtifactHideCommand(use, short, hidden)`. Both reuse the existing
+  `connection` section and `artifactPath` (per-segment URL-escaping). Registered
+  both in the `NewArtifactCobraCommand` builders list, between `set-meta` and
+  `push`; `artifact --help` now lists `hide` and `unhide`.
+- `cmd/serve-artifacts/cmds/hide_test.go`: new CLI test file (there were no CLI
+  tests before). `TestHideCommandSendsHiddenTrueAndBearer` and
+  `TestUnhideCommandSendsHiddenFalseAndBearer` run each verb against an
+  `httptest` server and assert the PATCH body (`hidden:true`/`false`), the
+  `Authorization: Bearer` header, the path, and the human output line.
+  `TestHideCommandEscapesNestedNameSegments` asserts a name with a space is
+  per-segment escaped — using `r.URL.EscapedPath()` (Go's server un-escapes
+  `r.URL.Path`).
+- `cmd/serve-artifacts/doc/hiding-artifacts.md`: new operator runbook help page
+  (frontmatter matches `artifact-api-cli.md`: `SectionType: Tutorial`, slug
+  `hiding-artifacts`, `IsTopLevel: true`). Covers what hiding does/does not do,
+  prerequisites (token from the `serve-artifacts-runtime` Secret), hide, list
+  hidden via `include_hidden`, inspect one, un-hide, a post-hide verification
+  table, a troubleshooting table, and how the enforcement works.
+- `cmd/serve-artifacts/doc/artifact-api-cli.md`: added a See Also link to
+  `hiding-artifacts`.
+- Verified end-to-end against a real local server (`go build` binary, write
+  token `tok123`): `artifact hide --name smoke` -> `hidden smoke (hidden=true)`;
+  anon `/api/artifact/smoke` -> 404; `artifact get --name smoke` (with token) ->
+  operator exception returns the view; anon `?include_hidden=true` total 0
+  (flag ignored); with-token `?include_hidden=true` total 1; `artifact unhide`
+  -> anon detail 200; wrong token -> `403 Forbidden: invalid write token`.
+- `gofmt`, `go vet`, `go test ./...` all green; `serve-artifacts help
+  hiding-artifacts` renders; `serve-artifacts help` lists it.
+
+### Why
+- The feature was already fully functional through raw `curl`, but the operator
+  path ("hide this artifact") was a multi-line curl with manual token plumbing.
+  One verb each way matches the existing `set-meta`/`push` style and reuses the
+  `connection` section, so `--api`/`--token` (and the `SERVE_ARTIFACTS_*` env
+  vars) work identically.
+- The runbook lives in the embedded help system (`cmd/serve-artifacts/doc/`,
+  `go:embed *.md`) so `serve-artifacts help hiding-artifacts` surfaces it next
+  to the existing write-API docs, rather than only in the vault.
+
+### What worked
+- The verbs reused `artifactPath` and `sendJSON` verbatim; no new client code.
+- The live smoke matched the unit tests exactly (hide 404, operator exception,
+  token gating, unhide 200, wrong-token 403).
+
+### What didn't work
+- First CLI test attempt guessed the `values.Values` API (`AddSection`,
+  `vals.Set(name, val, slug)`) — that API does not exist. The real API is
+  `values.NewSectionValues(section, values.WithFieldValue(...))` +
+  `values.New(values.WithSectionValues(slug, sv))`. Rewrote the helper to build
+  `SectionValues` with `WithFieldValue` options.
+- The escaping test first asserted on `r.URL.Path`, which Go's HTTP server
+  decodes; the verb had escaped correctly (`url.PathEscape`) but the server
+  un-escaped it on the way in. Switched the assertion to `r.URL.EscapedPath()`.
+- An `edit` call with a Go raw-string literal (backticks) in `WithLong` failed
+  JSON parsing in the tool; rewrote `WithLong` as a concatenated quoted string.
+
+### What I learned
+- `values.Values` is an `OrderedMap[string, *SectionValues]`; populate a section
+  with `NewSectionValues(section, WithFieldValue(key, val))` and attach with
+  `values.New(WithSectionValues(slug, sv))`. `DecodeSectionInto` reads it back.
+- Go's `net/http` server decodes `%`-escapes into `r.URL.Path`; use
+  `r.URL.EscapedPath()` to inspect the wire form.
+
+### What was tricky to build
+- The `hasWriteToken` distinction from Step 3 is what makes the live smoke's
+  operator-exception case (`artifact get` on a hidden artifact with the token)
+  work: `get` is a read route but `handleArtifactJSON` gates hidden on
+  `hasWriteToken`, so a token-bearing `get` returns the hidden view while an
+  anonymous `get` 404s. The runbook documents this as the operator inspection
+  path.
+
+### What warrants a second pair of eyes
+- That `hide`/`unhide` are PATCH merges (not PUT), so they never clobber other
+  manifest fields — same property as `set-meta`'s default merge.
+- That the runbook's "list hidden" path uses a raw `curl` because `list` has no
+  `--include-hidden` flag yet. That is a deliberate scope cut (documented in the
+  runbook), not a bug; adding the flag is a small follow-up.
+
+### What should be done in the future
+- Add `--include-hidden` to the `list` verb so the operator can list hidden
+  artifacts without raw `curl`.
+- Deploy: push these commits to `main` so CI builds a new image and opens the
+  GitOps PR (the verbs and runbook are help/CLI-only; no server behavior
+  change, but worth shipping so operators have the verbs against the live
+  token-gated API).
+
+### Code review instructions
+- `cmd/serve-artifacts/cmds/artifact.go` (`ArtifactHideCommand`, registration).
+- `cmd/serve-artifacts/cmds/hide_test.go`.
+- `cmd/serve-artifacts/doc/hiding-artifacts.md`.
+- Validate: `go test ./cmd/serve-artifacts/cmds/ -run TestHide`; `serve-artifacts
+  artifact --help`; `serve-artifacts help hiding-artifacts`.
+
+### Technical details
+- Live smoke commands:
+  `serve-artifacts artifact hide --name <uuid>/artifacts/<name>` and
+  `serve-artifacts artifact unhide --name <uuid>/artifacts/<name>`, with
+  `SERVE_ARTIFACTS_API` and `SERVE_ARTIFACTS_TOKEN` exported.

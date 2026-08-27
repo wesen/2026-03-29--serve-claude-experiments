@@ -53,3 +53,14 @@ Step 6: pushed main -> CI built+pushed sha-f516dd5 -> GitOps PR #320 merged (74b
 
 Step 7: hid live foo-schedule via PATCH hidden:true with write token; verified URL 404, absent from public list, include_hidden token-gated, recoverable; gallery total 568 -> 567
 
+
+## 2026-08-26
+
+Step 8: hide/unhide CLI verbs (WriterCommand, PATCH manifest hidden) + operator runbook help page (hiding-artifacts.md); CLI tests added; live smoke green
+
+### Related Files
+
+- /home/manuel/code/wesen/2026-03-29--serve-claude-experiments/cmd/serve-artifacts/cmds/artifact.go — ArtifactHideCommand + hide/unhide verbs + registration
+- /home/manuel/code/wesen/2026-03-29--serve-claude-experiments/cmd/serve-artifacts/cmds/hide_test.go — CLI tests for hide/unhide body, token, escaping
+- /home/manuel/code/wesen/2026-03-29--serve-claude-experiments/cmd/serve-artifacts/doc/hiding-artifacts.md — operator runbook help page
+
