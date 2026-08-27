@@ -150,4 +150,5 @@ philosophy the server uses for identity: one function to change, not a rewrite.
 ## See Also
 
 - `adding-artifacts` — the file conventions (`.html`/`.jsx`, the manifest sidecar) that `push` must produce and that the scanner reads.
+- `hiding-artifacts` — the operator runbook for the `hide`/`unhide` verbs and the `include_hidden` list flag, which remove an artifact from the public site reversibly.
 - Run `serve-artifacts artifact --help` for the full verb and flag list.

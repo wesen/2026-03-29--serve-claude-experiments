@@ -78,6 +78,8 @@ and push artifacts. Set the server with --api or $SERVE_ARTIFACTS_API.`,
 		func() (cmds.Command, error) { return NewArtifactGetCommand() },
 		func() (cmds.Command, error) { return NewArtifactSourceCommand() },
 		func() (cmds.Command, error) { return NewArtifactSetMetaCommand() },
+		func() (cmds.Command, error) { return NewArtifactHideCommand() },
+		func() (cmds.Command, error) { return NewArtifactUnhideCommand() },
 		func() (cmds.Command, error) { return NewArtifactPushCommand() },
 	}
 	for _, b := range builders {
@@ -357,6 +359,79 @@ func (c *ArtifactSetMetaCommand) RunIntoWriter(ctx context.Context, vals *values
 		return err
 	}
 	fmt.Fprintf(w, "updated %s\n  title: %v\n  tags:  %s\n", s.Name, out.Artifact["title"], joinAny(out.Artifact["tags"]))
+	return nil
+}
+
+// ---- artifact hide / unhide ---------------------------------------------
+
+// ArtifactHideCommand sets an artifact's manifest hidden flag, removing it from
+// the public site (index, search, and every direct render URL) while keeping it
+// manageable through the write API. hide sets hidden:true; unhide sets
+// hidden:false. Both are PATCH merges, so other manifest fields are preserved.
+type ArtifactHideCommand struct {
+	*cmds.CommandDescription
+	hidden bool // true for hide, false for unhide
+}
+
+var _ cmds.WriterCommand = (*ArtifactHideCommand)(nil)
+
+type artifactHideSettings struct {
+	Name string `glazed:"name"`
+}
+
+func NewArtifactHideCommand() (*ArtifactHideCommand, error) {
+	return newArtifactHideCommand("hide", "Remove an artifact from the public site", true)
+}
+
+func NewArtifactUnhideCommand() (*ArtifactHideCommand, error) {
+	return newArtifactHideCommand("unhide", "Restore a hidden artifact to the public site", false)
+}
+
+func newArtifactHideCommand(use, short string, hidden bool) (*ArtifactHideCommand, error) {
+	connSection, err := newConnectionSection()
+	if err != nil {
+		return nil, err
+	}
+	longHelp := "Set the artifact's manifest \"hidden\" flag via a PATCH merge, so the rest of " +
+		"the manifest is preserved. hide removes the artifact from the public gallery, " +
+		"search, and every direct render URL (they return 404); unhide restores it. " +
+		"The server must have its write token configured and --token must present a " +
+		"matching value, otherwise the request is rejected with 403."
+	return &ArtifactHideCommand{
+		CommandDescription: cmds.NewCommandDescription(use,
+			cmds.WithShort(short),
+			cmds.WithLong(longHelp),
+			cmds.WithFlags(
+				fields.New("name", fields.TypeString, fields.WithRequired(true), fields.WithHelp("Artifact name (slash path without extension)")),
+			),
+			cmds.WithSections(connSection),
+		),
+		hidden: hidden,
+	}, nil
+}
+
+func (c *ArtifactHideCommand) RunIntoWriter(ctx context.Context, vals *values.Values, w io.Writer) error {
+	s := &artifactHideSettings{}
+	if err := vals.DecodeSectionInto(schema.DefaultSlug, s); err != nil {
+		return err
+	}
+	client, err := clientFrom(vals)
+	if err != nil {
+		return err
+	}
+
+	var out struct {
+		Artifact map[string]any `json:"artifact"`
+	}
+	if err := client.sendJSON(ctx, "PATCH", artifactPath("/api/manifest/", s.Name),
+		map[string]any{"hidden": c.hidden}, &out); err != nil {
+		return err
+	}
+	verb := "hidden"
+	if !c.hidden {
+		verb = "un-hidden"
+	}
+	fmt.Fprintf(w, "%s %s (hidden=%v)\n", verb, s.Name, out.Artifact["hidden"])
 	return nil
 }
 
